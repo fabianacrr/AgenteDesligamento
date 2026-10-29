@@ -1,0 +1,680 @@
+/* Shared navigation follows the supplied Magnum Tires dashboard reference. */
+.shell {
+  background: #f8f9fc;
+  color: #141b29;
+}
+.shell .sidebar {
+  width: 264px;
+  padding: 34px 20px 0;
+  background: radial-gradient(
+    ellipse at 35% 5%,
+    #292e36 0%,
+    #1d2229 48%,
+    #1d2228 100%
+  );
+  border-right: 1px solid #343a43;
+  color: #e5e8ef;
+}
+.shell .wordmark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: Manrope, Arial, sans-serif;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  color: #fff;
+  white-space: nowrap;
+}
+.brand-mark {
+  height: 32px;
+  width: 34px;
+  flex-shrink: 0;
+  color: #e30613;
+}
+.shell .product-name {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 40px 8px 43px;
+  gap: 10px;
+  color: #f5f6fa;
+}
+.shell .product-name span {
+  color: #a3acba;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 1.9px;
+}
+.shell .nav-label {
+  display: none;
+}
+.shell .sidebar nav {
+  gap: 12px;
+}
+.shell .sidebar nav button {
+  padding: 16px 16px;
+  font-size: 15px;
+  font-weight: 500;
+  color: #c9d0db;
+  border-radius: 10px;
+  gap: 15px;
+  min-height: 54px;
+}
+.shell .sidebar nav button > svg:first-child {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.7;
+}
+.shell .sidebar nav button:hover {
+  background: #ffffff09;
+  color: #fff;
+}
+.shell .sidebar nav button.active {
+  color: #fff;
+  background: linear-gradient(120deg, #f30719, #e00012);
+  box-shadow: 0 5px 15px #14000515;
+  font-weight: 600;
+}
+.shell .sidebar nav button.active > svg {
+  color: #fff;
+}
+.shell .sidebar-bottom {
+  margin-top: auto;
+}
+.shell .privacy {
+  margin: 0 8px;
+  border-top: 1px solid #ffffff25;
+  border-bottom: 1px solid #ffffff25;
+  padding: 20px 0;
+  gap: 12px;
+  color: #b7c0ce;
+  font-size: 11px;
+  line-height: 1.8;
+}
+.shell .privacy > svg {
+  color: #ced4df;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+}
+.shell .privacy small {
+  color: #9fa9b8;
+  font-size: 11px;
+  line-height: 1.8;
+  max-width: 165px;
+}
+.shell .profile {
+  padding: 24px 0 28px;
+  border-top: 0;
+  gap: 12px;
+  color: #f1f3f7;
+  font-size: 12px;
+  font-weight: 500;
+}
+.shell .profile .avatar {
+  width: 43px;
+  height: 43px;
+  background: #f6f7fa;
+  color: #323b4b;
+  font-size: 12px;
+  box-shadow: inset 0 0 8px #00000010;
+}
+.shell .profile small {
+  color: #9ca7b6;
+  font-size: 10px;
+  margin-top: 6px;
+}
+.shell .profile button {
+  color: #c8d0db;
+  padding: 6px;
+}
+.shell .profile button:hover {
+  color: white;
+}
+.shell .workspace {
+  margin-left: 264px;
+  width: calc(100% - 264px);
+}
+.shell .topbar {
+  height: 48px;
+  border: 0;
+  background: transparent;
+  padding: 10px 36px 0;
+  font-size: 12px;
+  color: #8a94a7;
+}
+.shell .topbar > div {
+  gap: 12px;
+}
+.shell .topbar strong {
+  color: #758098;
+  font-weight: 500;
+}
+.shell .main {
+  max-width: 1660px;
+  padding: 20px 36px 24px;
+}
+.shell .dashboard-page {
+  padding-top: 10px;
+}
+.dashboard-shell .secure {
+  display: none;
+}
+.dashboard-page .page-heading {
+  align-items: flex-start;
+  margin-bottom: 27px;
+}
+.dashboard-page .page-heading .eyebrow {
+  display: none;
+}
+.dashboard-page .page-heading h1 {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -1.3px;
+  line-height: 1.3;
+  margin: 0 0 5px;
+  color: #0d1221;
+}
+.dashboard-page .page-heading p {
+  font-size: 15px;
+  color: #818b9f;
+  line-height: 1.7;
+}
+.connection-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  border-radius: 10px;
+  padding: 12px 16px;
+  min-height: 40px;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: #edf0f5;
+  color: #778296;
+}
+.connection-pill > i {
+  height: 9px;
+  width: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+.connection-pill.connected {
+  color: #188b75;
+  background: #e5f7f1;
+}
+.connection-pill.demo {
+  color: #a27329;
+  background: #fff4df;
+}
+.connection-pill.offline {
+  color: #8d6b54;
+  background: #f4ece5;
+}
+.shell .demo-banner {
+  font-size: 9px;
+  padding: 6px 16px;
+  border-top: 1px solid #f1e7cd;
+  border-bottom: 1px solid #f1e7cd;
+  margin-top: 6px;
+}
+.shell .footer {
+  color: #98a2b4;
+}
+.shell .app-header {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 45;
+  height: 48px;
+  padding: 0 20px 0 27px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 14px;
+  color: #fff;
+  background: linear-gradient(105deg, #7d0012, #c9001a 52%, #8d0017);
+  border: 0;
+  box-shadow: 0 2px 8px #2c07151a;
+  flex: none;
+}
+.shell .topbar.app-header {
+  background: linear-gradient(105deg, #790010, #a5001b 52%, #790010);
+  border: 0;
+  color: #fff;
+}
+.header-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  color: #fff;
+}
+.header-brand-logo {
+  display: block;
+  width: clamp(190px, 21vw, 470px);
+  height: auto;
+  max-height: 33px;
+  object-fit: contain;
+  filter: brightness(1.02);
+}
+.header-divider {
+  width: 1px;
+  height: 23px;
+  background: #ffffff55;
+}
+.header-portal {
+  align-self: center;
+  font-size: 11px;
+  color: #fff;
+}
+.header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.header-whatsapp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.header-whatsapp i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a7b0bd;
+}
+.header-whatsapp.connected i {
+  background: #14d47a;
+  box-shadow: 0 0 0 3px #14d47a24;
+}
+.header-help,
+.header-logout {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #fff;
+  border-radius: 50%;
+}
+.header-help {
+  border: 1px solid #ffffff85;
+}
+.header-help:hover,
+.header-logout:hover {
+  background: #ffffff22;
+}
+.header-user {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  color: #8b0017;
+  font-size: 9px;
+  font-weight: 700;
+}
+.shell .sidebar {
+  top: 48px;
+  width: 166px;
+  padding: 18px 10px 0;
+  background: #fff;
+  border-right: 1px solid #e1e5eb;
+  color: #253044;
+}
+.shell .sidebar .nav-label {
+  display: block;
+  margin: 0 10px 12px;
+  color: #9099a8;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+.shell .sidebar nav {
+  gap: 5px;
+}
+.shell .sidebar nav button {
+  min-height: 39px;
+  padding: 9px 10px;
+  border-radius: 5px;
+  gap: 9px;
+  color: #344054;
+  font-size: 11px;
+}
+.shell .sidebar nav button > svg:first-child {
+  width: 16px;
+  height: 16px;
+}
+.shell .sidebar nav button > svg:last-child {
+  display: none;
+}
+.shell .sidebar nav button.active {
+  color: #263247;
+  background: #f0f2f5;
+  box-shadow: inset 3px 0 #e30613;
+  font-weight: 700;
+}
+.shell .sidebar nav button.active > svg {
+  color: #273448;
+}
+.shell .sidebar-bottom {
+  margin-top: auto;
+}
+.shell .sidebar .privacy {
+  display: none;
+}
+.shell .sidebar .profile {
+  padding: 12px 0 14px;
+  border-top: 1px solid #e4e8ee;
+  gap: 7px;
+  color: #253044;
+  font-size: 9px;
+}
+.shell .sidebar .profile .avatar {
+  width: 29px;
+  height: 29px;
+  color: #fff;
+  background: #374151;
+  font-size: 9px;
+}
+.shell .sidebar .profile small {
+  color: #8490a2;
+  font-size: 8px;
+  margin-top: 2px;
+}
+.shell .sidebar .profile button {
+  display: none;
+}
+.shell .workspace {
+  margin: 48px 0 0 166px;
+  width: calc(100% - 166px);
+}
+.shell .main {
+  max-width: 1440px;
+  padding: 16px 16px 20px;
+}
+.shell .page-heading {
+  margin: 0 0 12px;
+}
+.shell .page-heading .eyebrow,
+.shell .page-heading .heading-icon {
+  display: none;
+}
+.shell .page-heading h1 {
+  margin: 0 0 3px;
+  color: #151c2a;
+  font-size: 25px;
+  letter-spacing: -0.7px;
+}
+.shell .page-heading p {
+  color: #788397;
+  font-size: 11px;
+}
+html {
+  scroll-padding-top: 60px;
+}
+.mobile-menu {
+  display: none;
+}
+@media (max-width: 1180px) {
+  .shell .sidebar {
+    width: 232px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .shell .wordmark {
+    font-size: 22px;
+    gap: 7px;
+  }
+  .brand-mark {
+    width: 29px;
+    height: 29px;
+  }
+  .shell .workspace {
+    margin-left: 232px;
+    width: calc(100% - 232px);
+  }
+  .shell .main {
+    padding-left: 26px;
+    padding-right: 26px;
+  }
+  .shell .topbar {
+    padding-left: 26px;
+    padding-right: 26px;
+  }
+  .shell .sidebar nav button {
+    padding: 15px 13px;
+    font-size: 14px;
+    gap: 12px;
+  }
+  .shell .product-name {
+    font-size: 16px;
+  }
+  .shell .profile {
+    gap: 9px;
+    font-size: 10px;
+  }
+  .shell .privacy small {
+    font-size: 10px;
+  }
+  .dashboard-page .page-heading h1 {
+    font-size: 32px;
+  }
+  .dashboard-page .page-heading p {
+    font-size: 13px;
+  }
+  .connection-pill {
+    font-size: 11px;
+    padding: 10px 12px;
+  }
+}
+@media (max-width: 850px) {
+  .shell .sidebar {
+    width: 208px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .shell .wordmark {
+    font-size: 20px;
+    letter-spacing: -0.6px;
+  }
+  .brand-mark {
+    width: 25px;
+    height: 27px;
+  }
+  .shell .workspace {
+    margin-left: 208px;
+    width: calc(100% - 208px);
+  }
+  .shell .main {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .shell .topbar {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .shell .product-name {
+    margin-left: 7px;
+    font-size: 15px;
+  }
+  .shell .sidebar nav button {
+    font-size: 12px;
+    padding-left: 10px;
+    gap: 10px;
+  }
+  .shell .profile .avatar {
+    width: 33px;
+    height: 33px;
+    font-size: 10px;
+  }
+  .shell .profile small {
+    font-size: 9px;
+  }
+  .shell .profile button {
+    padding: 2px;
+  }
+  .dashboard-page .page-heading h1 {
+    font-size: 28px;
+  }
+  .dashboard-page .page-heading {
+    gap: 12px;
+  }
+  .connection-pill {
+    font-size: 10px;
+    padding: 9px 10px;
+    gap: 7px;
+  }
+  .connection-pill > i {
+    width: 7px;
+    height: 7px;
+  }
+}
+@media (max-width: 620px) {
+  .shell .app-header {
+    height: 48px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .shell .app-header .mobile-menu {
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 30px;
+    color: #fff;
+  }
+  .header-brand {
+    width: 112px;
+  }
+  .header-wordmark strong {
+    font-size: 16px;
+  }
+  .header-divider,
+  .header-portal {
+    display: none;
+  }
+  .header-actions {
+    gap: 7px;
+  }
+  .header-whatsapp {
+    max-width: 115px;
+    overflow: hidden;
+    font-size: 8px;
+    text-overflow: ellipsis;
+  }
+  .header-help,
+  .header-user,
+  .header-logout {
+    width: 25px;
+    height: 25px;
+  }
+  .shell .sidebar {
+    display: none;
+  }
+  .shell .sidebar.open {
+    display: flex;
+    top: 48px;
+    width: 220px;
+    box-shadow: 15px 0 80px #10172255;
+    overflow-y: auto;
+  }
+  .shell .sidebar.open .wordmark {
+    font-size: 25px;
+  }
+  .shell .sidebar.open .brand-mark {
+    width: 34px;
+    height: 32px;
+  }
+  .shell .sidebar.open nav button {
+    font-size: 15px;
+    padding: 16px;
+  }
+  .shell .sidebar.open .profile {
+    font-size: 12px;
+  }
+  .shell .sidebar.open .profile .avatar {
+    width: 43px;
+    height: 43px;
+  }
+  .shell .workspace {
+    margin: 48px 0 0;
+    width: 100%;
+  }
+  .shell .main {
+    padding: 16px 12px 20px;
+  }
+  .shell .dashboard-page {
+    padding-top: 14px;
+  }
+  .dashboard-page .page-heading {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px 8px;
+    margin-bottom: 21px;
+  }
+  .dashboard-page .page-heading h1 {
+    font-size: 27px;
+    letter-spacing: -1px;
+    line-height: 1.4;
+  }
+  .dashboard-page .page-heading p {
+    font-size: 12px;
+    line-height: 1.8;
+  }
+  .connection-pill {
+    font-size: 8px;
+    padding: 8px 9px;
+    border-radius: 7px;
+    min-height: 31px;
+    gap: 5px;
+    align-self: start;
+    margin-top: 5px;
+  }
+  .connection-pill > i {
+    width: 6px;
+    height: 6px;
+  }
+  .dashboard-page .page-heading > div {
+    min-width: 0;
+  }
+  .shell .demo-banner {
+    font-size: 8px;
+    margin-top: 5px;
+    line-height: 1.7;
+    padding: 5px 11px;
+  }
+  .shell .footer {
+    font-size: 8px;
+  }
+}
+@media (min-width: 621px) {
+  .shell .sidebar {
+    width: 166px;
+  }
+  .shell .workspace {
+    margin-left: 166px;
+    width: calc(100% - 166px);
+  }
+}
+@media print {
+  .shell .topbar,
+  .shell .sidebar,
+  .connection-pill {
+    display: none !important;
+  }
+  .shell .workspace {
+    margin: 0 !important;
+    width: 100% !important;
+  }
+  .shell .main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+}
