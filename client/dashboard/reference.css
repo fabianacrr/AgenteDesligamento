@@ -1094,18 +1094,18 @@
   inset: 0 0 auto;
   z-index: 45;
   display: flex;
-  height: 48px;
-  padding: 0 20px 0 27px;
-  background: linear-gradient(105deg, #790010, #a5001b 52%, #790010);
+  height: var(--portal-header-height);
+  padding: 0 var(--portal-header-padding);
+  background: var(--portal-header-background);
   color: #fff;
 }
 .dashboard-shell .sidebar {
-  top: 48px;
+  top: var(--portal-header-height);
   width: 166px;
   padding: 18px 10px 0;
 }
 .dashboard-shell .workspace {
-  margin: 48px 0 0 166px;
+  margin: var(--portal-header-height) 0 0 166px;
   width: calc(100% - 166px);
 }
 .dashboard-shell .main.dashboard-page {
@@ -1116,22 +1116,22 @@
     width: 166px;
   }
   .dashboard-shell .workspace {
-    margin: 48px 0 0 166px;
+    margin: var(--portal-header-height) 0 0 166px;
     width: calc(100% - 166px);
   }
 }
 @media (max-width: 620px) {
   .dashboard-shell .topbar.app-header {
-    height: 48px;
-    padding: 0 10px;
+    height: var(--portal-header-height);
+    padding: 0 var(--portal-header-padding);
   }
   .dashboard-shell .sidebar.open {
-    top: 48px;
+    top: var(--portal-header-height);
     width: 220px;
     padding: 18px 10px 0;
   }
   .dashboard-shell .workspace {
-    margin: 48px 0 0;
+    margin: var(--portal-header-height) 0 0;
     width: 100%;
   }
   .dashboard-shell .main.dashboard-page {
@@ -1431,7 +1431,7 @@
   display: flex;
 }
 .dashboard-shell .sidebar {
-  top: 48px;
+  top: var(--portal-header-height);
   width: 166px;
   padding: 18px 10px 0;
   background: #fff;
@@ -1483,7 +1483,7 @@
   background: #374151;
 }
 .dashboard-shell .workspace {
-  margin: 48px 0 0 166px;
+  margin: var(--portal-header-height) 0 0 166px;
   width: calc(100% - 166px);
 }
 .dashboard-shell .main.dashboard-page {
@@ -1491,11 +1491,11 @@
 }
 @media (max-width: 620px) {
   .dashboard-shell .sidebar.open {
-    top: 48px;
+    top: var(--portal-header-height);
     width: 220px;
   }
   .dashboard-shell .workspace {
-    margin: 48px 0 0;
+    margin: var(--portal-header-height) 0 0;
     width: 100%;
   }
   .dashboard-shell .main.dashboard-page {
@@ -1507,3 +1507,4 @@
     font-size: 20px;
   }
 }
+

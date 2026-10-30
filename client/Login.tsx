@@ -1,6 +1,6 @@
 import { useState, type FormEventHandler } from "react";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
-import loginLogo from "./assets/login-reference.png";
+import { PortalBrand } from "./PortalBrand";
 import "./login.css";
 
 type LoginProps = {
@@ -14,12 +14,8 @@ export function Login({ busy, error, onSubmit }: LoginProps) {
 
   return (
     <div className="login-page">
-      <header className="login-header">
-        <span className="login-brand">
-          <img src={loginLogo} alt="Magnum Tires" />
-        </span>
-        <span className="login-header-divider" aria-hidden="true" />
-        <span className="login-portal">Portal do RH</span>
+      <header className="login-header portal-header">
+        <PortalBrand />
         <span className="login-restricted">Acesso restrito</span>
       </header>
 

@@ -24,46 +24,6 @@
   font-family: "Login Inter", Arial, sans-serif;
 }
 
-.login-header {
-  min-height: 60px;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 4.3%;
-  background: linear-gradient(105deg, #780019 0%, #a9001b 100%);
-  color: #fff;
-}
-
-.login-brand {
-  position: relative;
-  display: block;
-  flex: 0 0 202px;
-  height: 38px;
-  overflow: hidden;
-}
-
-.login-brand img {
-  /* Display the brand from the user-supplied reference at its original scale. */
-  position: absolute;
-  width: 1113px;
-  height: 693px;
-  max-width: none;
-  top: -10px;
-  left: -48px;
-  mix-blend-mode: lighten;
-}
-
-.login-header-divider {
-  width: 1px;
-  height: 32px;
-  background: #ffffff30;
-}
-
-.login-portal {
-  font-size: 15px;
-  white-space: nowrap;
-}
-
 .login-restricted {
   margin-left: auto;
   font-size: 13px;
@@ -234,31 +194,6 @@
 }
 
 @media (max-width: 540px) {
-  .login-header {
-    gap: 12px;
-    padding: 0 20px;
-  }
-
-  .login-brand {
-    flex-basis: 152px;
-    height: 31px;
-  }
-
-  .login-brand img {
-    width: 837.5px;
-    height: 521.5px;
-    top: -7.5px;
-    left: -36.1px;
-  }
-
-  .login-header-divider {
-    height: 26px;
-  }
-
-  .login-portal {
-    font-size: 13px;
-  }
-
   .login-restricted {
     display: none;
   }

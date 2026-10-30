@@ -36,7 +36,7 @@ import {
 import "./style.css";
 import "./shell.css";
 import "./surveys.css";
-import magnumLogo from "./assets/magnum-logo.svg";
+import { PortalBrand } from "./PortalBrand";
 const Dashboard = lazy(() =>
   import("./dashboard/Dashboard").then((m) => ({ default: m.Dashboard })),
 );
@@ -309,7 +309,7 @@ function App() {
             : "")
       }
     >
-      <header className="topbar app-header">
+      <header className="topbar app-header portal-header">
         <button
           className="mobile-menu"
           aria-label="Abrir menu"
@@ -317,15 +317,7 @@ function App() {
         >
           <Menu />
         </button>
-        <div className="header-brand" aria-label="Magnum Tires">
-          <img
-            className="header-brand-logo"
-            src={magnumLogo}
-            alt="Magnum Tires"
-          />
-        </div>
-        <span className="header-divider" />
-        <span className="header-portal">Portal do RH</span>
+        <PortalBrand />
         <div className="header-actions">
           <span
             className={
