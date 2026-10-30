@@ -1,6 +1,6 @@
 import { useState, type FormEventHandler } from "react";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
-import loginLogo from "./assets/magnum-logo.svg";
+import loginLogo from "./assets/login-reference.png";
 import "./login.css";
 
 type LoginProps = {

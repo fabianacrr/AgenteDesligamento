@@ -35,20 +35,22 @@
 }
 
 .login-brand {
-  display: flex;
-  align-items: center;
+  position: relative;
+  display: block;
   flex: 0 0 202px;
   height: 38px;
   overflow: hidden;
 }
 
 .login-brand img {
-  display: block;
-  width: 202px;
-  height: auto;
-  max-height: 38px;
-  object-fit: contain;
-  mix-blend-mode: screen;
+  /* Display the brand from the user-supplied reference at its original scale. */
+  position: absolute;
+  width: 1113px;
+  height: 693px;
+  max-width: none;
+  top: -10px;
+  left: -48px;
+  mix-blend-mode: lighten;
 }
 
 .login-header-divider {
@@ -243,8 +245,10 @@
   }
 
   .login-brand img {
-    width: 152px;
-    max-height: 31px;
+    width: 837.5px;
+    height: 521.5px;
+    top: -7.5px;
+    left: -36.1px;
   }
 
   .login-header-divider {
