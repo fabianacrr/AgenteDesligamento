@@ -1,3 +1,4 @@
+import { api, ApiError } from "./api";
 import { Login } from "./Login";
 import { OrganizationFields } from "./OrganizationFields";
 import type { Organization, DashboardFilters } from "../server/organization";
@@ -49,25 +50,6 @@ const categories = [
   "Motivos pessoais",
   "Outro motivo",
 ];
-async function api(url: string, body?: unknown, method = "POST") {
-  const r = await fetch("/api" + url, {
-    credentials: "same-origin",
-    ...(body !== undefined
-      ? {
-          method,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {}),
-  });
-  const d = await r.json();
-  if (!r.ok) {
-    if (r.status === 401 && url !== "/login")
-      window.dispatchEvent(new Event("session-expired"));
-    throw Error(d.error || "Não foi possível concluir.");
-  }
-  return d;
-}
 const date = (s?: string) =>
   s
     ? new Date(s).toLocaleString("pt-BR", {
@@ -132,7 +114,10 @@ function App() {
   useEffect(() => {
     api("/session")
       .then(setSession)
-      .catch(() => {})
+      .catch((e: unknown) => {
+        if (!(e instanceof ApiError && e.status === 401))
+          setError(e instanceof Error ? e.message : "Não foi possível acessar o sistema.");
+      })
       .finally(() => setChecking(false));
     const expired = () => setSession(null);
     window.addEventListener("session-expired", expired);
