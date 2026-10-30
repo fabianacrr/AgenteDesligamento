@@ -1,3 +1,4 @@
+import { Login } from "./Login";
 import { OrganizationFields } from "./OrganizationFields";
 import type { Organization, DashboardFilters } from "../server/organization";
 import React, {
@@ -234,70 +235,21 @@ function App() {
     return <main className="loading">Carregando Escuta de Saída…</main>;
   if (!session)
     return (
-      <main className="login">
-        <div className="login-art">
-          <div className="wordmark">Magnum Tires</div>
-          <div>
-            <span className="eyebrow">PESSOAS EM PRIMEIRO LUGAR</span>
-            <h1>
-              Toda saída tem
-              <br />
-              algo a ensinar.
-            </h1>
-            <p>
-              Escutar experiências.
-              <br />
-              Transformar aprendizados em evolução.
-            </p>
-          </div>
-          <small>ESCUTA DE SAÍDA · ACESSO RESTRITO AO RH</small>
-        </div>
-        <form
-          className="login-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            void act(async () => {
-              await api("/login", {
-                user: f.get("user"),
-                password: f.get("password"),
-              });
-              setSession(await api("/session"));
+      <Login
+        busy={busy}
+        error={error}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          void act(async () => {
+            await api("/login", {
+              user: f.get("user"),
+              password: f.get("password"),
             });
-          }}
-        >
-          <span className="eyebrow red">MAGNUM TIRES / RECURSOS HUMANOS</span>
-          <h2>Bem-vinda à Escuta de Saída</h2>
-          <p>
-            Acesse para enviar pesquisas e acompanhar o que podemos melhorar.
-          </p>
-          <label>
-            Usuário
-            <input name="user" autoComplete="username" required />
-          </label>
-          <label>
-            Senha
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          {error && (
-            <div role="alert" className="alert error">
-              {error}
-            </div>
-          )}
-          <button disabled={busy} className="primary">
-            {busy ? "Entrando…" : "Entrar no painel"}
-            <ArrowUpRight size={18} />
-          </button>
-          <div className="confidential">
-            <ShieldCheck size={17} /> Ambiente confidencial · RH autorizado
-          </div>
-        </form>
-      </main>
+            setSession(await api("/session"));
+          });
+        }}
+      />
     );
   const nav = [
     { label: "Enviar pesquisa", icon: Send },
@@ -1499,3 +1451,4 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
