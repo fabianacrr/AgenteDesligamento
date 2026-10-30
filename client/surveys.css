@@ -2,7 +2,7 @@
 .surveys-shell {
   background: #f0f3f8;
 }
-.surveys-shell .topbar {
+.surveys-shell .topbar:not(.app-header) {
   height: 62px;
   padding-top: 0;
   border-bottom: 1px solid #dce2ec;
@@ -421,7 +421,7 @@
   }
 }
 @media (max-width: 620px) {
-  .surveys-shell .topbar {
+  .surveys-shell .topbar:not(.app-header) {
     height: 54px;
     font-size: 9px;
     padding-top: 0;
@@ -774,3 +774,4 @@
     grid-column: 1 / -1;
   }
 }
+

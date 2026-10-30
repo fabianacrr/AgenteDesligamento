@@ -1,3 +1,5 @@
+import { api, ApiError } from "./api";
+import { Login } from "./Login";
 import { OrganizationFields } from "./OrganizationFields";
 import type { Organization, DashboardFilters } from "../server/organization";
 import React, {
@@ -35,7 +37,7 @@ import {
 import "./style.css";
 import "./shell.css";
 import "./surveys.css";
-import magnumLogo from "./assets/magnum-logo.svg";
+import { PortalBrand } from "./PortalBrand";
 const Dashboard = lazy(() =>
   import("./dashboard/Dashboard").then((m) => ({ default: m.Dashboard })),
 );
@@ -48,25 +50,6 @@ const categories = [
   "Motivos pessoais",
   "Outro motivo",
 ];
-async function api(url: string, body?: unknown, method = "POST") {
-  const r = await fetch("/api" + url, {
-    credentials: "same-origin",
-    ...(body !== undefined
-      ? {
-          method,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {}),
-  });
-  const d = await r.json();
-  if (!r.ok) {
-    if (r.status === 401 && url !== "/login")
-      window.dispatchEvent(new Event("session-expired"));
-    throw Error(d.error || "Não foi possível concluir.");
-  }
-  return d;
-}
 const date = (s?: string) =>
   s
     ? new Date(s).toLocaleString("pt-BR", {
@@ -131,7 +114,10 @@ function App() {
   useEffect(() => {
     api("/session")
       .then(setSession)
-      .catch(() => {})
+      .catch((e: unknown) => {
+        if (!(e instanceof ApiError && e.status === 401))
+          setError(e instanceof Error ? e.message : "Não foi possível acessar o sistema.");
+      })
       .finally(() => setChecking(false));
     const expired = () => setSession(null);
     window.addEventListener("session-expired", expired);
@@ -234,70 +220,21 @@ function App() {
     return <main className="loading">Carregando Escuta de Saída…</main>;
   if (!session)
     return (
-      <main className="login">
-        <div className="login-art">
-          <div className="wordmark">Magnum Tires</div>
-          <div>
-            <span className="eyebrow">PESSOAS EM PRIMEIRO LUGAR</span>
-            <h1>
-              Toda saída tem
-              <br />
-              algo a ensinar.
-            </h1>
-            <p>
-              Escutar experiências.
-              <br />
-              Transformar aprendizados em evolução.
-            </p>
-          </div>
-          <small>ESCUTA DE SAÍDA · ACESSO RESTRITO AO RH</small>
-        </div>
-        <form
-          className="login-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            void act(async () => {
-              await api("/login", {
-                user: f.get("user"),
-                password: f.get("password"),
-              });
-              setSession(await api("/session"));
+      <Login
+        busy={busy}
+        error={error}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          void act(async () => {
+            await api("/login", {
+              user: f.get("user"),
+              password: f.get("password"),
             });
-          }}
-        >
-          <span className="eyebrow red">MAGNUM TIRES / RECURSOS HUMANOS</span>
-          <h2>Bem-vinda à Escuta de Saída</h2>
-          <p>
-            Acesse para enviar pesquisas e acompanhar o que podemos melhorar.
-          </p>
-          <label>
-            Usuário
-            <input name="user" autoComplete="username" required />
-          </label>
-          <label>
-            Senha
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          {error && (
-            <div role="alert" className="alert error">
-              {error}
-            </div>
-          )}
-          <button disabled={busy} className="primary">
-            {busy ? "Entrando…" : "Entrar no painel"}
-            <ArrowUpRight size={18} />
-          </button>
-          <div className="confidential">
-            <ShieldCheck size={17} /> Ambiente confidencial · RH autorizado
-          </div>
-        </form>
-      </main>
+            setSession(await api("/session"));
+          });
+        }}
+      />
     );
   const nav = [
     { label: "Enviar pesquisa", icon: Send },
@@ -357,7 +294,7 @@ function App() {
             : "")
       }
     >
-      <header className="topbar app-header">
+      <header className="topbar app-header portal-header">
         <button
           className="mobile-menu"
           aria-label="Abrir menu"
@@ -365,15 +302,7 @@ function App() {
         >
           <Menu />
         </button>
-        <div className="header-brand" aria-label="Magnum Tires">
-          <img
-            className="header-brand-logo"
-            src={magnumLogo}
-            alt="Magnum Tires"
-          />
-        </div>
-        <span className="header-divider" />
-        <span className="header-portal">Portal do RH</span>
+        <PortalBrand />
         <div className="header-actions">
           <span
             className={
@@ -1499,3 +1428,4 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+

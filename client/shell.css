@@ -136,7 +136,7 @@
   width: calc(100% - 264px);
 }
 .shell .topbar {
-  height: 48px;
+  height: var(--portal-header-height);
   border: 0;
   background: transparent;
   padding: 10px 36px 0;
@@ -228,46 +228,21 @@
   position: fixed;
   inset: 0 0 auto;
   z-index: 45;
-  height: 48px;
-  padding: 0 20px 0 27px;
+  height: var(--portal-header-height);
+  padding: 0 var(--portal-header-padding);
   display: flex;
   justify-content: flex-start;
-  gap: 14px;
+  gap: 18px;
   color: #fff;
-  background: linear-gradient(105deg, #7d0012, #c9001a 52%, #8d0017);
+  background: var(--portal-header-background);
   border: 0;
   box-shadow: 0 2px 8px #2c07151a;
   flex: none;
 }
 .shell .topbar.app-header {
-  background: linear-gradient(105deg, #790010, #a5001b 52%, #790010);
+  padding: 0 var(--portal-header-padding);
+  background: var(--portal-header-background);
   border: 0;
-  color: #fff;
-}
-.header-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 100%;
-  color: #fff;
-}
-.header-brand-logo {
-  display: block;
-  width: clamp(190px, 21vw, 470px);
-  height: auto;
-  max-height: 33px;
-  object-fit: contain;
-  filter: brightness(1.02);
-}
-.header-divider {
-  width: 1px;
-  height: 23px;
-  background: #ffffff55;
-}
-.header-portal {
-  align-self: center;
-  font-size: 11px;
   color: #fff;
 }
 .header-actions {
@@ -323,7 +298,7 @@
   font-weight: 700;
 }
 .shell .sidebar {
-  top: 48px;
+  top: var(--portal-header-height);
   width: 166px;
   padding: 18px 10px 0;
   background: #fff;
@@ -393,7 +368,7 @@
   display: none;
 }
 .shell .workspace {
-  margin: 48px 0 0 166px;
+  margin: var(--portal-header-height) 0 0 166px;
   width: calc(100% - 166px);
 }
 .shell .main {
@@ -418,7 +393,7 @@
   font-size: 11px;
 }
 html {
-  scroll-padding-top: 60px;
+  scroll-padding-top: calc(var(--portal-header-height) + 12px);
 }
 .mobile-menu {
   display: none;
@@ -538,49 +513,43 @@ html {
   }
 }
 @media (max-width: 620px) {
-  .shell .app-header {
-    height: 48px;
-    padding: 0 10px;
+  .shell .topbar.app-header {
+    height: var(--portal-header-height);
+    padding: 0 var(--portal-header-padding);
     gap: 8px;
   }
   .shell .app-header .mobile-menu {
     display: grid;
     place-items: center;
-    width: 27px;
-    height: 30px;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 36px;
     color: #fff;
   }
-  .header-brand {
-    width: 112px;
-  }
-  .header-wordmark strong {
-    font-size: 16px;
-  }
-  .header-divider,
-  .header-portal {
+  .app-header .portal-divider,
+  .app-header .portal-title,
+  .app-header .header-user {
     display: none;
   }
-  .header-actions {
-    gap: 7px;
+  .shell .topbar.app-header .header-actions {
+    gap: 8px;
   }
   .header-whatsapp {
-    max-width: 115px;
-    overflow: hidden;
-    font-size: 8px;
-    text-overflow: ellipsis;
+    gap: 0;
+    font-size: 0;
   }
   .header-help,
-  .header-user,
   .header-logout {
-    width: 25px;
-    height: 25px;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
   }
   .shell .sidebar {
     display: none;
   }
   .shell .sidebar.open {
     display: flex;
-    top: 48px;
+    top: var(--portal-header-height);
     width: 220px;
     box-shadow: 15px 0 80px #10172255;
     overflow-y: auto;
@@ -604,7 +573,7 @@ html {
     height: 43px;
   }
   .shell .workspace {
-    margin: 48px 0 0;
+    margin: var(--portal-header-height) 0 0;
     width: 100%;
   }
   .shell .main {
