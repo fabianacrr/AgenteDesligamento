@@ -907,20 +907,6 @@ td small {
   color: #5d6b80;
   font-size: 10px;
 }
-.review-form {
-  margin-top: 20px;
-  border: 1px solid #e8edf3;
-  background: #f7f9fc;
-  padding: 22px;
-  border-radius: 12px;
-}
-.review-form label {
-  font-size: 11px;
-  margin-top: 15px;
-}
-.review-form select {
-  font-size: 12px;
-}
 .outline {
   border: 1px solid #dfe1e6;
   border-radius: 6px;

@@ -144,6 +144,25 @@
   color: #43516a;
   font-size: 13px;
 }
+.bi-export-scope {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px 12px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid #e4e8f0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bi-export-scope strong {
+  color: #25374f;
+  font-size: 12px;
+}
+.bi-export-menu > button:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
 .bi-export-menu > button > svg {
   color: #d61629;
   flex-shrink: 0;

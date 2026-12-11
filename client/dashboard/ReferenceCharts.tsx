@@ -1,9 +1,10 @@
 import {
   ResponsiveContainer,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   BarChart,
   Bar,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -16,38 +17,61 @@ import {
   ChartNoAxesColumnIncreasing,
   CalendarDays,
   Search,
+  Lightbulb,
+  MoreVertical,
 } from "lucide-react";
 import { useState } from "react";
+import { reportingLanguage } from "../../server/reporting-language";
 import type { DashboardSnapshot } from "../../server/metrics";
+import {
+  categories,
+  reportCategories,
+  reasonLabel,
+} from "../../server/reason-options";
 export const colors = [
   "#e30613",
+  "#d97706",
   "#1e61b1",
   "#0795a3",
   "#b37b19",
   "#64748b",
   "#8754a1",
   "#a1aab8",
+  "#9f445e",
+];
+export const peoplePalette = [
+  "#ff0025",
+  "#343d49",
+  "#c14463",
+  "#8b94a2",
+  "#e794a8",
+  "#616a77",
+  "#c8a1af",
 ];
 export const percent = (n: number) =>
   n.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
-const labels = [
-  "Salário e benefícios",
-  "Liderança",
-  "Crescimento profissional",
-  "Jornada de trabalho",
-  "Ambiente de trabalho",
-  "Motivos pessoais",
-  "Outro motivo",
-];
-const cats = [
-  "Salário e benefícios",
-  "Liderança",
-  "Crescimento profissional",
-  "Jornada ou carga de trabalho",
-  "Ambiente de trabalho",
-  "Motivos pessoais",
-  "Outro motivo",
-];
+const peopleColor = (label: string) =>
+  label === "Motivos pessoais"
+    ? "#ff0025"
+    : label === "Salário"
+      ? "#c14463"
+      : label === "Benefícios"
+        ? "#e794a8"
+        : label === "Salário e benefícios"
+          ? "#343d49"
+          : colors[
+              Math.max(
+                0,
+                reportCategories.indexOf(
+                  label as (typeof reportCategories)[number],
+                ),
+              )
+            ];
+const cats: string[] = reportCategories;
+const displayReason = (label: string) =>
+  label === "Jornada ou carga de trabalho"
+    ? "Jornada de trabalho"
+    : reasonLabel(label);
 const monthLabel = (s: string) => {
   const value = new Date(s + "-01T12:00:00Z")
     .toLocaleDateString("pt-BR", { month: "short" })
@@ -57,10 +81,11 @@ const monthLabel = (s: string) => {
 type Data = DashboardSnapshot["organization"];
 type Explore = (
   category?: string,
-  region?: string,
+  unit?: string,
   sector?: string,
   tenure?: string,
   completedOnly?: boolean,
+  reasonField?: "main" | "additional",
 ) => void;
 function Empty({
   children = "Sem respostas para este recorte.",
@@ -69,20 +94,46 @@ function Empty({
 }) {
   return <div className="ref-empty">{children}</div>;
 }
+export function ChartMenu({
+  title,
+  onExplore,
+}: {
+  title: string;
+  onExplore: () => void;
+}) {
+  return (
+    <details className="pa-panel-menu">
+      <summary aria-label={`Opções: ${title}`}>
+        <MoreVertical size={17} />
+      </summary>
+      <button
+        onClick={(e) => {
+          onExplore();
+          e.currentTarget.closest("details")?.removeAttribute("open");
+        }}
+      >
+        Explorar respostas
+      </button>
+    </details>
+  );
+}
 function Panel({
   title,
   note,
   children,
   className = "",
+  onExplore,
 }: {
   title: string;
   note?: string;
   children: React.ReactNode;
   className?: string;
+  onExplore?: () => void;
 }) {
   return (
     <section className={"ref-panel " + className}>
       <h2>{title}</h2>
+      {onExplore && <ChartMenu title={title} onExplore={onExplore} />}
       {note && <p>{note}</p>}
       {children}
     </section>
@@ -92,13 +143,19 @@ export function Rank({
   rows,
   base,
   onClick,
+  showZero = false,
+  palette,
+  scrollLabel,
 }: {
+  scrollLabel?: string;
+  palette?: readonly string[];
+  showZero?: boolean;
   rows: { label: string; count: number }[];
   base: number;
   onClick: (label: string) => void;
 }) {
-  const nonzero = rows.filter((r) => r.count);
-  const max = Math.max(1, ...nonzero.map((r) => r.count));
+  const displayed = showZero ? rows : rows.filter((r) => r.count > 0);
+  const max = Math.max(1, ...displayed.map((r) => r.count));
   const raw = max / 7,
     power = 10 ** Math.floor(Math.log10(raw)),
     ratio = raw / power;
@@ -107,19 +164,25 @@ export function Rank({
     power * (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10),
   );
   const ceiling = Math.ceil(max / step) * step;
-  return nonzero.length ? (
+  return displayed.length ? (
     <div className="ref-rank">
-      <div className="ref-rank-rows">
-        {nonzero.map((r, i) => (
+      <div
+        className="ref-rank-rows"
+        role={scrollLabel ? "region" : undefined}
+        aria-label={scrollLabel}
+        tabIndex={scrollLabel ? 0 : undefined}
+      >
+        {displayed.map((r, i) => (
           <button
             key={r.label}
+            className={r.count === 0 ? "is-zero" : undefined}
             onClick={() => onClick(r.label)}
             title={`Ver respostas: ${r.label}`}
           >
             <span className="ref-rank-label">
               {r.label === "Jornada ou carga de trabalho"
                 ? "Jornada de trabalho"
-                : r.label}
+                : reasonLabel(r.label)}
             </span>
             <span
               className="ref-rank-track"
@@ -132,7 +195,13 @@ export function Rank({
               <i
                 style={{
                   width: `${(r.count / ceiling) * 100}%`,
-                  background: colors[i % colors.length],
+                  background:
+                    palette?.[i % palette.length] ||
+                    colors[
+                      cats.indexOf(r.label) >= 0
+                        ? cats.indexOf(r.label)
+                        : i % colors.length
+                    ],
                 }}
               />
               <b style={{ left: `${(r.count / ceiling) * 100}%` }}>
@@ -159,13 +228,26 @@ function Heatmap({
 }: {
   groups: Data["sectors"];
   explore: Explore;
-  by?: "sector" | "region";
+  by?: "sector" | "unit";
 }) {
-  const populated = cats.filter((c) =>
-    groups.some((g) => g.reasons.some((r) => r.label === c && r.count)),
-  );
+  const cats = [
+    ...new Set([
+      ...reportCategories,
+      ...groups.flatMap((g) => g.reasons.map((r) => r.label)),
+    ]),
+  ];
+  const populated =
+    by === "sector"
+      ? cats.filter(
+          (c) =>
+            categories.some((label) => label === c) ||
+            groups.some((g) => g.reasons.some((r) => r.label === c && r.count)),
+        )
+      : cats.filter((c) =>
+          groups.some((g) => g.reasons.some((r) => r.label === c && r.count)),
+        );
   const max = Math.max(
-    1,
+    0,
     ...groups.flatMap((g) =>
       g.reasons.map((r) => (g.base ? (r.count / g.base) * 100 : 0)),
     ),
@@ -176,12 +258,12 @@ function Heatmap({
         <table className="ref-heatmap">
           <thead>
             <tr>
-              <th>{by === "sector" ? "Setor" : "Região"}</th>
+              <th>{by === "sector" ? "Setor" : "Unidade"}</th>
               {populated.map((c) => (
                 <th key={c}>
                   {c === "Crescimento profissional"
                     ? "Carreira"
-                    : labels[cats.indexOf(c)]}
+                    : displayReason(c)}
                 </th>
               ))}
             </tr>
@@ -201,13 +283,15 @@ function Heatmap({
                     <td key={c}>
                       <button
                         style={{
-                          background: `color-mix(in srgb, #0060bf ${8 + (p / max) * 92}%, #eff6ff)`,
-                          color: p / max > 0.6 ? "white" : "#142c4f",
+                          background: p
+                            ? `color-mix(in srgb, #e30626 ${18 + (p / (max || 1)) * 82}%, #fff0f4)`
+                            : "#f3f0f6",
+                          color: p / (max || 1) > 0.6 ? "white" : "#142c4f",
                         }}
                         onClick={() =>
                           explore(
                             c,
-                            by === "region" ? g.label : undefined,
+                            by === "unit" ? g.label : undefined,
                             by === "sector" ? g.label : undefined,
                           )
                         }
@@ -224,17 +308,123 @@ function Heatmap({
         </table>
       </div>
       <div className="ref-heat-legend">
-        <span>0%</span>
-        <i />
-        <span>{percent(max)}</span>
+        {max ? (
+          <>
+            <span>0%</span>
+            <i />
+            <span>{percent(max)}</span>
+          </>
+        ) : (
+          <span>
+            Aguardando respostas classificadas · todos os valores em 0%
+          </span>
+        )}
       </div>
       <p className="ref-footnote">
         Percentual das respostas concluídas e classificadas de cada{" "}
-        {by === "sector" ? "setor" : "região"}.
+        {by === "sector" ? "setor" : "unidade"}.
       </p>
     </>
   ) : (
     <Empty />
+  );
+}
+function ReasonsDonut({
+  rows,
+  base,
+  onClick,
+}: {
+  rows: { label: string; count: number }[];
+  base: number;
+  onClick: (label: string) => void;
+}) {
+  const active = rows.filter((r) => r.count > 0);
+  let offset = 0;
+  return (
+    <div className="pa-donut-layout">
+      <svg
+        className="pa-donut"
+        viewBox="0 0 180 180"
+        role="img"
+        aria-label={`Temas principais: ${base} respostas classificadas`}
+      >
+        <circle
+          cx="90"
+          cy="90"
+          r="60"
+          fill="none"
+          stroke="#ececf2"
+          strokeWidth="32"
+        />
+        {active.map((row) => {
+          const fraction = row.count / base,
+            start = offset;
+          offset += fraction;
+          const angle = (start + fraction / 2) * Math.PI * 2 - Math.PI / 2;
+          return (
+            <g key={row.label}>
+              <circle
+                cx="90"
+                cy="90"
+                r="60"
+                fill="none"
+                stroke={peopleColor(row.label)}
+                strokeWidth="32"
+                strokeDasharray={`${fraction * 376.991} 376.991`}
+                strokeDashoffset={-start * 376.991}
+                transform="rotate(-90 90 90)"
+              >
+                <title>
+                  {reasonLabel(row.label)}: {row.count} ·{" "}
+                  {percent(fraction * 100)}
+                </title>
+              </circle>
+              {fraction >= 0.1 && (
+                <text
+                  x={90 + 60 * Math.cos(angle)}
+                  y={94 + 60 * Math.sin(angle)}
+                  textAnchor="middle"
+                  fill="white"
+                  fontSize="11"
+                  fontWeight="600"
+                >
+                  {percent(fraction * 100)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        <text x="90" y="88" textAnchor="middle" className="pa-donut-total">
+          {base}
+        </text>
+        <text x="90" y="105" textAnchor="middle" className="pa-donut-caption">
+          Respostas
+        </text>
+      </svg>
+      <div
+        className="pa-reason-legend"
+        role="region"
+        aria-label="Todos os motivos de saída"
+        tabIndex={0}
+      >
+        {rows.map((row) => (
+          <button
+            key={row.label}
+            data-reason={row.label}
+            title={`Ver respostas: ${row.label}`}
+            onClick={() => onClick(row.label)}
+          >
+            <i style={{ background: peopleColor(row.label) }} />
+            <span>
+              {reasonLabel(row.label)}
+              <small>
+                {row.count} · {percent(base ? (row.count / base) * 100 : 0)}
+              </small>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 export function ReferenceOverview({
@@ -245,8 +435,27 @@ export function ReferenceOverview({
   explore: Explore;
 }) {
   const o = d.organization;
-  const reasons = cats.map((c, i) => ({ label: c, color: colors[i] }));
-  const lineData = o.months.map((m) => ({
+  const language = reportingLanguage(d.filters.separationType);
+  const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
+  const [showAllUnits, setShowAllUnits] = useState(false);
+  const cats = [
+    ...new Set<string>([
+      ...reportCategories,
+      ...o.main.map((r) => r.label),
+      ...o.additional.map((r) => r.label),
+    ]),
+  ].filter(
+    (c) =>
+      categories.some((label) => label === c) ||
+      o.main.some((r) => r.label === c && r.count) ||
+      o.additional.some((r) => r.label === c && r.count),
+  );
+  const [hiddenReasons, setHiddenReasons] = useState<string[]>([]);
+  const visibleReasons = cats.filter((c) => !hiddenReasons.includes(c));
+  const reasons = cats.map((c, i) => ({ label: c, color: peopleColor(c) }));
+  const plottedMonths = o.months.filter((month) => month.base > 0);
+  const singleMonth = plottedMonths.length === 1 ? plottedMonths[0] : undefined;
+  const lineData = plottedMonths.map((m) => ({
     month: monthLabel(m.month),
     ...Object.fromEntries(
       reasons.map((c, i) => [
@@ -259,48 +468,162 @@ export function ReferenceOverview({
       ]),
     ),
   }));
-  const maxTrend = Math.max(
-    20,
-    ...o.months.flatMap((m) =>
-      reasons
-        .slice(0, 3)
-        .map((c) =>
-          m.base
-            ? ((m.reasons.find((r) => r.label === c.label)?.count || 0) /
-                m.base) *
-              100
-            : 0,
-        ),
-    ),
-  );
-  const trendCeiling = Math.ceil(maxTrend / 20) * 20;
+  const legendMonth =
+    plottedMonths[hoveredMonth ?? plottedMonths.length - 1] ??
+    plottedMonths.at(-1);
+  const monthDistribution = singleMonth
+    ? reasons
+        .filter((reason) => visibleReasons.includes(reason.label))
+        .map((reason) => ({
+          label: reasonLabel(reason.label),
+          color: reason.color,
+          value:
+            ((singleMonth.reasons.find((row) => row.label === reason.label)
+              ?.count || 0) /
+              singleMonth.base) *
+            100,
+        }))
+        .filter((row) => row.value > 0)
+    : [];
+  const trendCeiling = 100;
   const leading = o.main.find((r) => r.count),
-    region = o.regions[0],
+    region = o.units[0],
     peak = [...o.months].sort((a, b) => b.completed - a.completed)[0];
+  const leaders = leading
+    ? o.main.filter((reason) => reason.count === leading.count)
+    : [];
   return (
-    <>
+    <div className="pa-overview">
+      {leading && (
+        <p className="ref-period-insight">
+          <Lightbulb size={18} aria-hidden="true" />
+          <span>
+            {leaders.length === 1 ? (
+              <>
+                <strong>{reasonLabel(leading.label)}</strong> é o{" "}
+                {language.topLabel.toLocaleLowerCase("pt-BR")}:{" "}
+                <strong>
+                  {leading.count} de {o.mainBase}
+                </strong>{" "}
+                respostas classificadas (
+                {percent((leading.count / o.mainBase) * 100)}).
+              </>
+            ) : (
+              <>
+                <strong>{leaders.length} motivos empatados</strong> na
+                liderança, com {leading.count} de {o.mainBase} respostas
+                classificadas cada (
+                {percent((leading.count / o.mainBase) * 100)}).
+              </>
+            )}
+          </span>
+        </p>
+      )}
       <div className="ref-chart-grid">
         <Panel
-          title="Motivos principais de saída"
+          title={language.mainTitle}
           note={`${o.mainBase} respostas concluídas e classificadas`}
           className="ref-main-reasons"
+          onExplore={() => explore()}
         >
-          <Rank rows={o.main} base={o.mainBase} onClick={(c) => explore(c)} />
+          <ReasonsDonut
+            rows={cats.map((label) => ({
+              label,
+              count: o.main.find((r) => r.label === label)?.count || 0,
+            }))}
+            base={o.mainBase}
+            onClick={(c) => explore(c)}
+          />
+          {d.mainPending > 0 && (
+            <small className="ref-footnote">
+              {d.mainPending} respostas principais sem classificação disponíveis
+              nos relatos.
+            </small>
+          )}
         </Panel>
         <Panel
-          title="Evolução dos motivos"
-          note="Percentual das respostas classificadas de cada mês"
+          title={language.trendTitle}
+          note={
+            singleMonth
+              ? `${monthLabel(singleMonth.month)} · percentual dos motivos entre as respostas concluídas e classificadas`
+              : `${language.mainLabel} · percentual entre as concluídas e classificadas do mês`
+          }
           className="ref-reason-trend"
+          onExplore={() => explore()}
         >
-          {o.months.length ? (
+          {singleMonth ? (
+            <div
+              className="ref-line-chart ref-single-month"
+              role="img"
+              aria-label={`Distribuição dos motivos em ${monthLabel(singleMonth.month)}`}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={monthDistribution}
+                  margin={{ top: 24, right: 15, left: -12, bottom: 0 }}
+                  accessibilityLayer
+                >
+                  <CartesianGrid vertical={false} stroke="#e9e7f0" />
+                  <XAxis
+                    dataKey="label"
+                    tick={false}
+                    label={{
+                      value: monthLabel(singleMonth.month),
+                      position: "insideBottom",
+                      fontSize: 11,
+                    }}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    ticks={[0, 20, 40, 60, 80, 100]}
+                    tickFormatter={(value) => value + "%"}
+                    tick={{ fontSize: 11 }}
+                  />
+                  <Tooltip
+                    labelFormatter={(_label, payload) =>
+                      payload?.[0]?.payload?.label || ""
+                    }
+                    formatter={(value) => [percent(Number(value)), "Respostas"]}
+                  />
+                  <Bar
+                    dataKey="value"
+                    maxBarSize={38}
+                    radius={[4, 4, 0, 0]}
+                    isAnimationActive={false}
+                  >
+                    {monthDistribution.map((row) => (
+                      <Cell key={row.label} fill={row.color} />
+                    ))}
+                    <LabelList
+                      dataKey="value"
+                      position="top"
+                      formatter={(value: unknown) =>
+                        Number(value) > 0 ? percent(Number(value)) : ""
+                      }
+                      style={{ fontSize: 11, fill: "#48566b" }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : plottedMonths.length ? (
             <div className="ref-line-chart">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart
+                <AreaChart
+                  accessibilityLayer
                   data={lineData}
+                  onMouseMove={(state) => {
+                    if (state.activeTooltipIndex != null) {
+                      const index = Number(state.activeTooltipIndex);
+                      if (Number.isInteger(index) && plottedMonths[index])
+                        setHoveredMonth(index);
+                    }
+                  }}
+                  onMouseLeave={() => setHoveredMonth(null)}
                   margin={{ top: 24, right: 30, left: -12, bottom: 0 }}
                 >
-                  <CartesianGrid stroke="#e5ebf3" />
-                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                  <CartesianGrid vertical={false} stroke="#e9e7f0" />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis
                     domain={[0, trendCeiling]}
                     ticks={Array.from(
@@ -308,158 +631,164 @@ export function ReferenceOverview({
                       (_, i) => i * 20,
                     )}
                     tickFormatter={(v) => v + "%"}
-                    tick={{ fontSize: 10 }}
+                    tick={{ fontSize: 11 }}
                   />
-                  <Tooltip
-                    formatter={(v) => (Number(v) ? percent(Number(v)) : "")}
-                  />
-                  <Legend
-                    itemSorter={() => 0}
-                    wrapperStyle={{ fontSize: 11 }}
-                  />
-                  {reasons.slice(0, 3).map((c, i) => (
-                    <Line
-                      key={c.label}
-                      dataKey={"v" + i}
-                      name={c.label}
-                      stroke={c.color}
-                      strokeWidth={2.3}
-                      dot={{ r: 4, fill: c.color, strokeWidth: 0 }}
-                      isAnimationActive={false}
-                    >
-                      <LabelList
-                        dataKey={"v" + i}
-                        content={({ x, y, value, index }) => {
-                          const m = o.months[Number(index)];
-                          const blue =
-                            m?.reasons.find((r) => r.label === reasons[1].label)
-                              ?.count || 0;
-                          const green =
-                            m?.reasons.find((r) => r.label === reasons[2].label)
-                              ?.count || 0;
-                          const above =
-                            i === 0 || (i === 1 ? blue >= green : green > blue);
-                          return Number(value) ? (
-                            <text
-                              x={Number(x)}
-                              y={Number(y) + (above ? -11 : 18)}
-                              fill={c.color}
-                              textAnchor="middle"
-                              fontSize={11}
-                            >
-                              {percent(Number(value))}
-                            </text>
-                          ) : (
-                            <g />
-                          );
-                        }}
-                      />
-                    </Line>
-                  ))}
-                </LineChart>
+                  <Tooltip formatter={(v) => percent(Number(v))} />
+                  {reasons.map(
+                    (c, i) =>
+                      visibleReasons.includes(c.label) && (
+                        <Area
+                          key={c.label}
+                          dataKey={"v" + i}
+                          name={reasonLabel(c.label)}
+                          stroke={c.color}
+                          fill={c.color}
+                          fillOpacity={
+                            o.main.some((r) => r.label === c.label && r.count)
+                              ? 0.12
+                              : 0
+                          }
+                          strokeOpacity={
+                            o.main.some((r) => r.label === c.label && r.count)
+                              ? 1
+                              : 0
+                          }
+                          strokeWidth={2.3}
+                          dot={
+                            o.main.some((r) => r.label === c.label && r.count)
+                              ? { r: 3, fill: c.color, strokeWidth: 0 }
+                              : false
+                          }
+                          isAnimationActive={false}
+                        >
+                          <LabelList
+                            dataKey={"v" + i}
+                            content={({ x, y, value, index }) => {
+                              return visibleReasons.length === 1 &&
+                                Number(value) ? (
+                                <text
+                                  x={Number(x)}
+                                  y={Number(y) - 11}
+                                  fill={c.color}
+                                  textAnchor="middle"
+                                  fontSize={11}
+                                >
+                                  {percent(Number(value))}
+                                </text>
+                              ) : (
+                                <g />
+                              );
+                            }}
+                          />
+                        </Area>
+                      ),
+                  )}
+                </AreaChart>
               </ResponsiveContainer>
             </div>
           ) : (
             <Empty />
           )}
-          <p className="ref-footnote">
-            Base mensal: {o.months.map((m) => m.base).join(" · ") || "0"}
+          <div
+            className="ref-trend-filters"
+            aria-label="Motivos na evolução"
+            tabIndex={0}
+          >
+            <small className="pa-trend-legend-month">
+              {legendMonth ? monthLabel(legendMonth.month) : "Sem respostas"}
+            </small>
+            {reasons.map((c) => (
+              <button
+                key={c.label}
+                type="button"
+                aria-label={displayReason(c.label)}
+                aria-pressed={visibleReasons.includes(c.label)}
+                onClick={() =>
+                  setHiddenReasons((current) =>
+                    current.includes(c.label)
+                      ? current.filter((label) => label !== c.label)
+                      : visibleReasons.length > 1
+                        ? [...current, c.label]
+                        : current,
+                  )
+                }
+              >
+                <i style={{ background: c.color }} />
+                <span>
+                  {displayReason(c.label)}
+                  <small>
+                    {percent(
+                      legendMonth?.base
+                        ? ((legendMonth.reasons.find((r) => r.label === c.label)
+                            ?.count || 0) /
+                            legendMonth.base) *
+                            100
+                        : 0,
+                    )}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="ref-footnote pa-month-base">
+            Base mensal: {plottedMonths.map((m) => m.base).join(" · ") || "0"}
           </p>
         </Panel>
         <Panel
-          title="Motivos por tempo de empresa"
-          note="Base: pesquisas concluídas com motivo classificado"
+          title={language.additionalTitle}
+          note={`${o.additionalBase} pesquisas concluídas com ${language.additionalLabel.toLocaleLowerCase("pt-BR")} classificado`}
+          className="ref-additional-reasons"
+          onExplore={() =>
+            explore("", undefined, undefined, undefined, true, "additional")
+          }
         >
-          <div className="ref-tenures">
-            {o.tenures.length ? (
-              o.tenures.map((t) => (
-                <div className="ref-tenure" key={t.label}>
-                  <span>
-                    {t.label}
-                    <small>n = {t.base}</small>
-                  </span>
-                  <div>
-                    {t.reasons.map(
-                      (r, i) =>
-                        r.count > 0 && (
-                          <button
-                            key={r.label}
-                            style={{
-                              width: `${(r.count / t.base) * 100}%`,
-                              background: colors[i],
-                            }}
-                            title={`${r.label}: ${r.count} de ${t.base}`}
-                            onClick={() =>
-                              explore(r.label, undefined, undefined, t.label)
-                            }
-                          >
-                            {Math.round((r.count / t.base) * 100)}%
-                          </button>
-                        ),
-                    )}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <Empty />
-            )}
-          </div>
-          <div className="ref-legend">
-            {reasons
-              .filter((c) =>
-                o.tenures.some((t) =>
-                  t.reasons.some((r) => r.label === c.label && r.count),
-                ),
-              )
-              .map((c) => (
-                <span key={c.label}>
-                  <i style={{ background: c.color }} />
-                  {labels[cats.indexOf(c.label)]}
-                </span>
-              ))}
-          </div>
+          <Rank
+            rows={o.additional
+              .filter((row) => cats.includes(row.label))
+              .sort((a, b) => b.count - a.count)}
+            base={o.additionalBase}
+            showZero={!o.additionalBase}
+            onClick={(c) =>
+              explore(c, undefined, undefined, undefined, true, "additional")
+            }
+          />
         </Panel>
         <Panel
-          title="Participação por região"
+          title="Participação por unidade"
           note="Convites enviados e pesquisas concluídas"
+          className="ref-region-participation"
+          onExplore={() => explore("", undefined, undefined, undefined, false)}
         >
-          <div className="ref-legend ref-legend-top">
-            <span>
-              <i style={{ background: colors[1] }} />
-              Convites enviados
-            </span>
-            <span>
-              <i style={{ background: colors[2] }} />
-              Pesquisas concluídas
-            </span>
-          </div>
-          <div className="ref-participation">
-            {o.regions.length ? (
-              o.regions.map((r) => (
+          <div
+            className="ref-participation pa-unit-participation"
+            id="unit-participation-list"
+          >
+            {o.units.length ? (
+              o.units.map((r, index) => (
                 <button
                   key={r.label}
+                  hidden={!showAllUnits && index >= 5}
+                  title={`${r.label}: ${r.completed} de ${r.sent} pesquisas concluídas (${percent(r.participation)})`}
                   onClick={() =>
                     explore("", r.label, undefined, undefined, false)
                   }
                 >
                   <span>{r.label}</span>
-                  <div>
-                    <i
-                      style={{
-                        width: `${(r.sent / Math.max(1, ...o.regions.map((g) => g.sent))) * 100}%`,
-                        background: colors[1],
-                      }}
+                  <div className="pa-unit-progress">
+                    <small>
+                      {r.completed} de {r.sent} concluídas
+                    </small>
+                    <span
+                      className="pa-unit-track"
+                      role="progressbar"
+                      aria-label={`Participação: ${r.label}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={r.participation}
+                      aria-valuetext={`${r.completed} de ${r.sent} pesquisas concluídas · ${percent(r.participation)}`}
                     >
-                      <b>{r.sent}</b>
-                    </i>
-                    <i
-                      style={{
-                        width: `${(r.completed / Math.max(1, ...o.regions.map((g) => g.sent))) * 100}%`,
-                        background: colors[2],
-                      }}
-                    >
-                      <b>{r.completed}</b>
-                    </i>
+                      <i style={{ width: `${r.participation}%` }} />
+                    </span>
                   </div>
                   <strong>{percent(r.participation)}</strong>
                 </button>
@@ -468,6 +797,19 @@ export function ReferenceOverview({
               <Empty />
             )}
           </div>
+          {o.units.length > 5 && (
+            <button
+              className="pa-unit-expand"
+              type="button"
+              aria-expanded={showAllUnits}
+              aria-controls="unit-participation-list"
+              onClick={() => setShowAllUnits((current) => !current)}
+            >
+              {showAllUnits
+                ? "Mostrar menos unidades"
+                : `Ver todas as ${o.units.length} unidades`}
+            </button>
+          )}
         </Panel>
       </div>
       <section className="ref-summary">
@@ -475,7 +817,7 @@ export function ReferenceOverview({
         <div>
           <ChartNoAxesColumnIncreasing />
           <span>
-            {leading?.label || "Sem motivo classificado"}
+            {reasonLabel(leading?.label || "Sem motivo classificado")}
             <small>
               {leading
                 ? `${leading.count} de ${o.mainBase} respostas · ${percent((leading.count / o.mainBase) * 100)}`
@@ -486,7 +828,7 @@ export function ReferenceOverview({
         <div>
           <MapPin />
           <span>
-            {region?.label || "Sem região"}
+            {region?.label || "Sem unidade"}
             <small>
               {region
                 ? `${region.completed} de ${o.completedBase} concluídas`
@@ -506,9 +848,10 @@ export function ReferenceOverview({
           </span>
         </div>
       </section>
-    </>
+    </div>
   );
 }
+export { SeparationTypes } from "./SeparationTypes";
 export function ReferenceRegions({
   d,
   explore,
@@ -518,22 +861,23 @@ export function ReferenceRegions({
 }) {
   const [query, setQuery] = useState("");
   const o = d.organization;
+  const language = reportingLanguage(d.filters.separationType);
   const sectors = o.sectors.filter((s) =>
     s.label
       .toLocaleLowerCase("pt-BR")
       .includes(query.toLocaleLowerCase("pt-BR")),
   );
   const top = o.main.find((r) => r.count);
-  const series = o.regions.map((r, i) => ({
+  const series = o.units.map((r, i) => ({
     label: r.label,
-    color: colors[i % colors.length],
+    color: peoplePalette[i % peoplePalette.length],
   }));
   const trend = o.months.map((m) => ({
     month: monthLabel(m.month),
     ...Object.fromEntries(
       series.map((r, i) => [
         "r" + i,
-        m.regions.find((g) => g.label === r.label)?.count || 0,
+        m.units.find((g) => g.label === r.label)?.count || 0,
       ]),
     ),
   }));
@@ -547,9 +891,9 @@ export function ReferenceRegions({
         <span>
           <MapPin />
           <b>
-            {o.regions.filter((r) => r.label !== "Não informado").length}
+            {o.units.filter((r) => r.label !== "Não informado").length}
           </b>{" "}
-          regiões
+          unidades
         </span>
         <span>
           <ChartNoAxesColumnIncreasing />
@@ -559,26 +903,69 @@ export function ReferenceRegions({
           setores
         </span>
         <span>
-          Principal motivo: <strong>{top?.label || "Sem classificação"}</strong>
+          {language.topLabel}:{" "}
+          <strong>{reasonLabel(top?.label || "Sem classificação")}</strong>
         </span>
       </div>
       <div className="ref-chart-grid ref-regions-grid">
+        <div className="ref-unit-column">
+          <Panel
+            title="Respostas por unidade"
+            className="ref-unit-responses"
+            note={`${o.completedBase} respondentes; não representa o total de desligamentos.`}
+            onExplore={() => explore()}
+          >
+            <Rank
+              rows={o.units.map((r) => ({
+                label: r.label,
+                count: r.completed,
+              }))}
+              palette={peoplePalette}
+              scrollLabel="Lista de respostas por unidade"
+              base={o.completedBase}
+              onClick={(r) => explore("", r)}
+            />
+          </Panel>
+          <Panel
+            title="Evolução das respostas por unidade"
+            className="ref-unit-evolution"
+            note="Pesquisas concluídas em cada mês"
+            onExplore={() => explore()}
+          >
+            {o.months.length ? (
+              <div className="ref-line-chart">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={trend}>
+                    <CartesianGrid stroke="#e5ebf3" vertical={false} />
+                    <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                    <Tooltip />
+                    <Legend
+                      itemSorter={() => 0}
+                      wrapperStyle={{ fontSize: 11 }}
+                    />
+                    {series.map((r, i) => (
+                      <Bar
+                        key={r.label}
+                        dataKey={"r" + i}
+                        name={r.label}
+                        fill={r.color}
+                        stackId="regions"
+                        isAnimationActive={false}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <Empty />
+            )}
+          </Panel>
+        </div>
         <Panel
-          title="Respostas por região"
-          note={`${o.completedBase} respondentes; não representa o total de desligamentos.`}
-        >
-          <Rank
-            rows={o.regions.map((r) => ({
-              label: r.label,
-              count: r.completed,
-            }))}
-            base={o.completedBase}
-            onClick={(r) => explore("", r)}
-          />
-        </Panel>
-        <Panel
-          title="Motivos por setor"
+          title={language.sectorTitle}
           note="Percentual dentro de cada setor · base ao lado do nome"
+          onExplore={() => explore()}
         >
           <Heatmap groups={o.sectors} explore={explore} />
         </Panel>
@@ -604,7 +991,7 @@ export function ReferenceRegions({
                 {[
                   "Setor",
                   "Concluídas",
-                  "Principal motivo",
+                  language.mainLabel,
                   "Quantidade",
                   "% do setor",
                   "Ação",
@@ -618,7 +1005,7 @@ export function ReferenceRegions({
                 <tr key={s.label}>
                   <th>{s.label}</th>
                   <td>{s.completed}</td>
-                  <td>{s.top?.label || "Sem classificação"}</td>
+                  <td>{reasonLabel(s.top?.label || "Sem classificação")}</td>
                   <td>{s.top?.count || 0}</td>
                   <td>
                     {percent(
@@ -658,58 +1045,25 @@ export function ReferenceRegions({
                   <strong>
                     {s.top!.count} de {s.base}
                   </strong>{" "}
-                  citaram {s.top!.label.toLocaleLowerCase("pt-BR")} (
-                  {percent((s.top!.count / s.base) * 100)}).
+                  citaram {reasonLabel(s.top!.label).toLocaleLowerCase("pt-BR")}{" "}
+                  ({percent((s.top!.count / s.base) * 100)}).
                 </span>
               </button>
             ))}
         </div>
         {!o.sectors.some((s) => s.top) && <Empty />}
       </section>
-      <details className="ref-regional-extra">
-        <summary>Evolução e motivos por região</summary>
+      <section className="ref-regional-extra" aria-label="Motivos por unidade">
         <div className="ref-chart-grid">
           <Panel
-            title="Evolução das respostas por região"
-            note="Pesquisas concluídas em cada mês"
+            title={language.unitTitle}
+            note="Percentual dos motivos classificados em cada unidade"
+            onExplore={() => explore()}
           >
-            {o.months.length ? (
-              <div className="ref-line-chart">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={trend}>
-                    <CartesianGrid stroke="#e5ebf3" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                    <Tooltip />
-                    <Legend
-                      itemSorter={() => 0}
-                      wrapperStyle={{ fontSize: 11 }}
-                    />
-                    {series.map((r, i) => (
-                      <Bar
-                        key={r.label}
-                        dataKey={"r" + i}
-                        name={r.label}
-                        fill={r.color}
-                        stackId="regions"
-                        isAnimationActive={false}
-                      />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            ) : (
-              <Empty />
-            )}
-          </Panel>
-          <Panel
-            title="Motivos por região"
-            note="Percentual dos motivos classificados em cada região"
-          >
-            <Heatmap groups={o.regions} explore={explore} by="region" />
+            <Heatmap groups={o.units} explore={explore} by="unit" />
           </Panel>
         </div>
-      </details>
+      </section>
     </>
   );
 }

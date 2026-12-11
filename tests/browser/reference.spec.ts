@@ -50,11 +50,11 @@ test("modelo BI: todas as telas, filtros organizacionais, cruzamentos e exporta�
     fullPage: true,
   });
   await page
-    .getByRole("button", { name: "Regiões e setores", exact: true })
+    .getByRole("button", { name: "Unidades e setores", exact: true })
     .click();
   await expect(
     page.getByRole("heading", {
-      name: "Análise por região e setor",
+      name: "Análise por unidade e setor",
       exact: true,
     }),
   ).toBeVisible();
@@ -87,10 +87,10 @@ test("modelo BI: todas as telas, filtros organizacionais, cruzamentos e exporta�
   expect(csv).toContain('"Concluídas";"30"');
   expect(csv).not.toContain("Pessoa demonstrativa");
   await page.getByLabel("Setor", { exact: true }).selectOption("");
-  await page.getByLabel("Região", { exact: true }).selectOption("Nordeste");
+  await page.getByLabel("Unidade", { exact: true }).selectOption("DIST PE");
   await expect(page.locator(".bi-kpi").nth(1)).toContainText("72");
   await page
-    .getByRole("button", { name: "Regiões e setores", exact: true })
+    .getByRole("button", { name: "Unidades e setores", exact: true })
     .click();
   await expect(
     page.locator(".ref-heatmap").first().getByRole("button").first(),
@@ -103,13 +103,10 @@ test("modelo BI: todas as telas, filtros organizacionais, cruzamentos e exporta�
     .click();
   await expect(page.getByLabel("Filtrar por motivo")).not.toHaveValue("");
   await page
-    .getByRole("button", { name: "Regiões e setores", exact: true })
-    .click();
-  await page
-    .getByText("Evolução e motivos por região", { exact: true })
+    .getByRole("button", { name: "Unidades e setores", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Evolução das respostas por região" }),
+    page.getByRole("heading", { name: "Evolução das respostas por unidade" }),
   ).toBeVisible();
   await page.screenshot({
     path: `test-results/${info.project.name}-modelo-evolucao-regional-DADOS-FICTICIOS.png`,

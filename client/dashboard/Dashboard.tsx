@@ -1,4 +1,14 @@
-import { ReferenceOverview, ReferenceRegions } from "./ReferenceCharts";
+import { reportingLanguage } from "../../server/reporting-language";
+import { ExecutiveSummary } from "./ExecutiveSummary";
+import { ResponseCard } from "./ResponseCard";
+import {
+  ReferenceOverview,
+  ReferenceRegions,
+  SeparationTypes,
+  ChartMenu,
+  peoplePalette,
+} from "./ReferenceCharts";
+import { separationTypes } from "../../server/separation-options";
 import type { DashboardFilters } from "../../server/organization";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
@@ -28,6 +38,7 @@ import {
   RefreshCw,
   Target,
   MessageSquare,
+  Send,
   Users,
   CheckCheck,
   ShieldCheck,
@@ -44,12 +55,12 @@ import {
   Hourglass,
   Clock3,
   CircleX,
-  Headphones,
   FileText,
   CircleCheck,
   ChartNoAxesColumnIncreasing,
 } from "lucide-react";
 import type { DashboardSnapshot } from "../../server/metrics";
+import { reasonLabel } from "../../server/reason-options";
 import {
   downloadCsv,
   downloadPresentation,
@@ -59,11 +70,20 @@ import {
 import "./dashboard.css";
 import "./layout.css";
 import "./reference.css";
+import "./people.css";
+import "./responses.css";
+import "./separation.css";
+const normalizeResponseSearch = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .trim();
 const pct = (n: number) =>
   n.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
 const short = (s: string) =>
   ({
-    "Salário e benefícios": "Salário e benefícios",
+    "Salário e benefícios": reasonLabel("Salário e benefícios"),
     "Crescimento profissional": "Crescimento profissional",
     "Jornada ou carga de trabalho": "Jornada e carga de trabalho",
   })[s] || s;
@@ -95,10 +115,19 @@ export function Dashboard({
   setFilters,
 }: Props) {
   const [drillTenure, setDrillTenure] = useState("");
+  const [summarySelection, setSummarySelection] = useState<{
+    ids: string[];
+    title: string;
+  } | null>(null);
+  const [chartReason, setChartReason] = useState<"main" | "additional" | "any">(
+    "main",
+  );
+  const [responseStatus, setResponseStatus] = useState("all");
   const [chartSelection, setChartSelection] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
   const [moreFilters, setMoreFilters] = useState(false);
   const [compare, setCompare] = useState(false);
+  const [suggestionWidth, setSuggestionWidth] = useState(320);
   const [tab, setTab] = useState("overview"),
     [category, setCategory] = useState(""),
     [theme, setTheme] = useState(""),
@@ -112,10 +141,24 @@ export function Dashboard({
     [ranking, setRanking] = useState<"main" | "additional">("main"),
     [exportMenu, setExportMenu] = useState(false),
     [trendView, setTrendView] = useState<"bar" | "line">("bar");
+  useEffect(() => {
+    setSummarySelection(null);
+  }, [
+    from,
+    to,
+    filters.unit,
+    filters.sector,
+    filters.region,
+    filters.separationType,
+    filters.dateField,
+  ]);
   const exportRef = useRef<HTMLDivElement>(null),
     exportButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const handler = () => setTab("responses");
+    const handler = () => {
+      setResponseStatus("all");
+      setTab("responses");
+    };
     window.addEventListener("dashboard-responses", handler);
     return () => window.removeEventListener("dashboard-responses", handler);
   }, []);
@@ -172,24 +215,57 @@ export function Dashboard({
       document.removeEventListener("keydown", escape);
     };
   }, [presentation]);
-  useEffect(() => setPage(1), [category, theme, onlyReview, query, from, to]);
-  const records = useMemo(
+  useEffect(
+    () => setPage(1),
+    [
+      category,
+      theme,
+      onlyReview,
+      query,
+      from,
+      to,
+      suggestionTheme,
+      responseStatus,
+      chartSelection,
+      chartReason,
+      drillTenure,
+      filters.region,
+      filters.unit,
+      filters.sector,
+      filters.separationType,
+      filters.dateField,
+      summarySelection,
+    ],
+  );
+  const matchingRecords = useMemo(
     () =>
       d?.records.filter(
         (r) =>
+          (!summarySelection || summarySelection.ids.includes(r.id)) &&
           (!chartSelection || r.status === "concluída") &&
           (!drillTenure || r.tenure === drillTenure) &&
           (!category ||
-            r.main === category ||
-            (!chartSelection && r.additional === category)) &&
+            (chartSelection
+              ? chartReason === "any"
+                ? r.main === category || r.additional === category
+                : r[chartReason] === category
+              : r.main === category || r.additional === category)) &&
           (!theme || r.themes.includes(theme)) &&
           (!suggestionTheme || r.suggestionThemes?.includes(suggestionTheme)) &&
           (!onlyReview || r.review) &&
           (!query ||
-            [r.name, ...r.answers]
-              .join(" ")
-              .toLowerCase()
-              .includes(query.toLowerCase())),
+            normalizeResponseSearch(
+              [
+                r.name,
+                r.main,
+                r.additional,
+                r.region,
+                r.sector,
+                r.unit,
+                ...r.answers,
+                ...Object.values(r.otherDetails || {}),
+              ].join(" "),
+            ).includes(normalizeResponseSearch(query))),
       ) || [],
     [
       d,
@@ -199,8 +275,66 @@ export function Dashboard({
       onlyReview,
       query,
       chartSelection,
+      chartReason,
       drillTenure,
+      summarySelection,
     ],
+  );
+  const statusCounts = [
+    { value: "all", label: "Todas", count: matchingRecords.length },
+    {
+      value: "concluída",
+      label: "Concluídas",
+      count: matchingRecords.filter((r) => r.status === "concluída").length,
+    },
+    {
+      value: "aguardando",
+      label: "Aguardando",
+      count: matchingRecords.filter((r) => r.status === "aguardando").length,
+    },
+    {
+      value: "em andamento",
+      label: "Em andamento",
+      count: matchingRecords.filter((r) => r.status === "em andamento").length,
+    },
+    {
+      value: "closed",
+      label: "Encerradas ou recusadas",
+      count: matchingRecords.filter(
+        (r) => r.status === "encerrada" || r.status === "recusada",
+      ).length,
+    },
+  ];
+  const records = matchingRecords.filter(
+    (r) =>
+      responseStatus === "all" ||
+      (responseStatus === "closed"
+        ? r.status === "encerrada" || r.status === "recusada"
+        : r.status === responseStatus),
+  );
+  useEffect(() => {
+    const last = Math.max(1, Math.ceil(records.length / 10));
+    if (page > last) setPage(last);
+  }, [records.length, page]);
+  const clearResponseFilters = () => {
+    setResponseStatus("all");
+    setChartSelection(false);
+    setDrillTenure("");
+    setCategory("");
+    setTheme("");
+    setSuggestionTheme("");
+    setOnlyReview(false);
+    setQuery("");
+  };
+  const responseHasFilters = !!(
+    category ||
+    theme ||
+    suggestionTheme ||
+    onlyReview ||
+    query ||
+    chartSelection ||
+    drillTenure ||
+    responseStatus !== "all"
   );
   const context: ReportContext = {
     from: d?.period.from ?? from,
@@ -211,30 +345,55 @@ export function Dashboard({
     !!d &&
     (d.period.from !== from ||
       d.period.to !== to ||
-      (["region", "unit", "sector", "dateField"] as const).some(
+      (
+        ["region", "unit", "sector", "dateField", "separationType"] as const
+      ).some(
         (k) =>
           (d.filters[k] || (k === "dateField" ? "sentAt" : "")) !==
           (filters[k] || (k === "dateField" ? "sentAt" : "")),
       ));
+  const exportScope = [
+    `Unidade: ${d?.filters.unit || "Todas"}`,
+    `Setor: ${d?.filters.sector || "Todos"}`,
+    `Tipo de desligamento: ${d?.filters.separationType || "Todos"}`,
+  ].join(" · ");
+  useEffect(
+    () => setExportMenu(false),
+    [
+      from,
+      to,
+      filters.region,
+      filters.unit,
+      filters.sector,
+      filters.dateField,
+      filters.separationType,
+    ],
+  );
   const drilldown = (
     cat = "",
-    region?: string,
+    unit?: string,
     sector?: string,
     tenure = "",
     completedOnly = true,
+    reasonField: "main" | "additional" = "main",
   ) => {
-    if (region !== undefined || sector !== undefined)
+    if (unit !== undefined || sector !== undefined)
       setFilters({
         ...filters,
-        ...(region !== undefined ? { region } : {}),
+        ...(unit !== undefined ? { unit } : {}),
         ...(sector !== undefined ? { sector } : {}),
       });
     explore(cat);
     setChartSelection(completedOnly);
+    setChartReason(reasonField);
     setDrillTenure(tenure);
   };
   const explore = (cat = "", textTheme = "", review = false) => {
-    setChartSelection(false);
+    setSummarySelection(null);
+    setQuery("");
+    setResponseStatus("all");
+    setChartSelection(!review && !!(cat || textTheme));
+    setChartReason("any");
     setDrillTenure("");
     setCategory(cat);
     setTheme(textTheme);
@@ -243,8 +402,10 @@ export function Dashboard({
     setTab("responses");
   };
   const exploreSuggestion = (textTheme: string) => {
+    setResponseStatus("all");
     explore();
     setSuggestionTheme(textTheme);
+    setChartSelection(true);
   };
   function quickPeriod(days: number) {
     const end = new Date();
@@ -255,7 +416,7 @@ export function Dashboard({
     setPeriod(start.toISOString().slice(0, 10), end.toISOString().slice(0, 10));
   }
   async function exportPpt() {
-    if (!d) return;
+    if (!d || busy || exporting) return;
     setExporting(true);
     setError("");
     try {
@@ -282,6 +443,7 @@ export function Dashboard({
       valueLabel: `${r.count} · ${pct(base ? (r.count / base) * 100 : 0)}`,
     }));
   const previous = d?.previous;
+  const language = reportingLanguage(d?.filters.separationType);
   const delta =
     previous && previous.sent > 0 && d && d.sent > 0
       ? d.participation - previous.participation
@@ -295,7 +457,11 @@ export function Dashboard({
       ].filter((r) => r.value > 0)
     : [];
   return (
-    <div className="bi-dashboard ref-dashboard" aria-busy={busy}>
+    <div
+      className="bi-dashboard ref-dashboard"
+      data-view={tab}
+      aria-busy={busy}
+    >
       <div className="bi-print-meta">
         <h1>Escuta de Saída — Magnum Tires</h1>
         <p>
@@ -311,17 +477,18 @@ export function Dashboard({
           {d ? date(d.updatedAt) : "—"}
           {d?.stale ? " · DADOS DO CACHE DESATUALIZADOS" : ""}
         </p>
+        <p>{exportScope}</p>
       </div>
       <div className="ref-dashboard-heading">
         <div>
           <h1>
             {tab === "regions"
-              ? "Análise por região e setor"
+              ? "Análise por unidade e setor"
               : tab === "responses"
                 ? "Respostas da pesquisa de saída"
                 : tab === "themes"
                   ? "Análise dos relatos e outros motivos"
-                  : "Análise dos motivos de saída"}
+                  : "Análise dos relatos de saída"}
           </h1>
           <p>
             {filters.dateField === "exitDate"
@@ -413,7 +580,6 @@ export function Dashboard({
         </div>
         {(
           [
-            ["region", "Região", "Todas"],
             ["unit", "Unidade", "Todas"],
             ["sector", "Setor", "Todos"],
           ] as const
@@ -491,8 +657,18 @@ export function Dashboard({
                 role="menu"
                 aria-label="Formatos de exportação"
               >
+                <div
+                  className="bi-export-scope"
+                  aria-label="Recorte da exportação"
+                >
+                  <strong>Exportar dados exibidos</strong>
+                  <span>{periodLabel(context)}</span>
+                  <span>{exportScope}</span>
+                  <span>{d?.sent ?? 0} pesquisas no recorte</span>
+                </div>
                 <button
                   role="menuitem"
+                  disabled={!d || busy || exporting}
                   onClick={() => {
                     setExportMenu(false);
                     void exportPpt();
@@ -506,9 +682,10 @@ export function Dashboard({
                 </button>
                 <button
                   role="menuitem"
+                  disabled={!d || busy || exporting}
                   onClick={() => {
                     setExportMenu(false);
-                    if (d)
+                    if (d && !busy && !exporting)
                       downloadCsv(
                         {
                           ...d,
@@ -527,7 +704,9 @@ export function Dashboard({
                 </button>
                 <button
                   role="menuitem"
+                  disabled={!d || busy || exporting}
                   onClick={() => {
+                    if (!d || busy || exporting) return;
                     setExportMenu(false);
                     exportButton.current?.focus();
                     setTimeout(() => window.print(), 0);
@@ -545,6 +724,26 @@ export function Dashboard({
       </div>
       {moreFilters && (
         <div className="ref-more-panel" id="dashboard-more-filters">
+          <label>
+            Tipo de desligamento
+            <select
+              aria-label="Filtrar por tipo de desligamento"
+              value={filters.separationType || ""}
+              onChange={(e) =>
+                setFilters({
+                  ...filters,
+                  separationType: separationTypes.find(
+                    (type) => type === e.target.value,
+                  ),
+                })
+              }
+            >
+              <option value="">Todos</option>
+              {separationTypes.map((type) => (
+                <option key={type}>{type}</option>
+              ))}
+            </select>
+          </label>
           <label>
             Referência do período
             <select
@@ -589,6 +788,38 @@ export function Dashboard({
           </button>
         </div>
       )}
+      {(filters.region ||
+        filters.unit ||
+        filters.sector ||
+        filters.separationType) && (
+        <div
+          className="ref-active-filters"
+          aria-label="Filtros organizacionais ativos"
+        >
+          {(
+            [
+              ["unit", "Unidade"],
+              ["sector", "Setor"],
+              ["separationType", "Tipo de desligamento"],
+            ] as const
+          ).map(
+            ([key, label]) =>
+              filters[key] && (
+                <button
+                  key={key}
+                  aria-label={`Remover filtro de ${label.toLocaleLowerCase("pt-BR")}: ${filters[key]}`}
+                  onClick={() => {
+                    const next = { ...filters };
+                    delete next[key];
+                    setFilters(next);
+                  }}
+                >
+                  {label}: {filters[key]} <span aria-hidden="true">×</span>
+                </button>
+              ),
+          )}
+        </div>
+      )}
       {filters.dateField === "exitDate" && !!d?.missingExitDate && (
         <p className="ref-context-note">
           {d.missingExitDate} pesquisas sem data de desligamento não entram
@@ -612,6 +843,35 @@ export function Dashboard({
           Atualizando o período…
         </div>
       )}
+      {d && !busy && d.sent === 0 && (
+        <div className="ref-no-data" role="status">
+          <div>
+            <strong>Nenhuma pesquisa enviada neste recorte</strong>
+            <p>
+              {d.separationAnalysis.source === "payroll"
+                ? "Os tipos de desligamento mostram a base da folha. Os motivos e relatos serão preenchidos conforme as pesquisas receberem respostas."
+                : "Os setores e motivos predefinidos começam em zero. Os gráficos serão preenchidos conforme as pesquisas receberem respostas."}{" "}
+              Registros sem unidade ou setor ficam em “Não informado”.
+            </p>
+          </div>
+          {(from ||
+            to ||
+            filters.region ||
+            filters.unit ||
+            filters.sector ||
+            filters.separationType ||
+            filters.dateField === "exitDate") && (
+            <button
+              onClick={() => {
+                setFilters({});
+                setPeriod("", "");
+              }}
+            >
+              Mostrar todos os dados
+            </button>
+          )}
+        </div>
+      )}
       {!d ? (
         <div className="bi-empty">
           <RefreshCw size={26} />
@@ -623,7 +883,7 @@ export function Dashboard({
           <nav className="bi-tabs" aria-label="Visões do dashboard">
             {[
               ["overview", "Visão geral"],
-              ["regions", "Regiões e setores"],
+              ["regions", "Unidades e setores"],
               ["responses", "Respostas"],
             ].map(([key, label]) => (
               <button
@@ -639,7 +899,7 @@ export function Dashboard({
           {(tab === "overview" || tab === "regions") &&
             d.organization.missingContext > 0 && (
               <p className="ref-context-note">
-                {d.organization.missingContext} pesquisas concluídas sem região
+                {d.organization.missingContext} pesquisas concluídas sem unidade
                 ou setor. Complete os dados nos detalhes da pesquisa.
               </p>
             )}
@@ -651,7 +911,7 @@ export function Dashboard({
                     label: "Convites enviados",
                     value: String(d.sent),
                     note: "Envios confirmados",
-                    icon: MessageSquare,
+                    icon: Send,
                   },
                   {
                     label: "Pesquisas concluídas",
@@ -666,10 +926,11 @@ export function Dashboard({
                     icon: Users,
                   },
                   {
-                    label: "Principal motivo",
-                    value:
+                    label: language.topLabel,
+                    value: reasonLabel(
                       d.organization.main.find((r) => r.count)?.label ||
-                      "Sem classificação",
+                        "Sem classificação",
+                    ),
                     note: d.organization.mainBase
                       ? `${d.organization.main[0].count} de ${d.organization.mainBase} · ${pct((d.organization.main[0].count / d.organization.mainBase) * 100)}`
                       : "Aguardando respostas",
@@ -690,33 +951,103 @@ export function Dashboard({
                           : explore()
                     }
                   >
-                    <Icon />
+                    <span className="pa-kpi-icon">
+                      <Icon />
+                    </span>
                     <div>
                       <span>{label}</span>
                       <strong>{value}</strong>
                       <small>{note}</small>
                     </div>
+                    {i === 2 && (
+                      <svg
+                        className="pa-participation-ring"
+                        viewBox="0 0 64 64"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="32"
+                          cy="32"
+                          r="25"
+                          fill="none"
+                          stroke="#ffffff30"
+                          strokeWidth="9"
+                        />
+                        <circle
+                          cx="32"
+                          cy="32"
+                          r="25"
+                          fill="none"
+                          stroke="white"
+                          strokeWidth="9"
+                          strokeLinecap="round"
+                          strokeDasharray={`${Math.min(100, Math.max(0, d.participation)) * 1.5708} 157.08`}
+                          transform="rotate(-90 32 32)"
+                        />
+                      </svg>
+                    )}
                   </button>
                 ))}
               </section>
+              <p className="bi-interpretation-note">{language.contextNote}</p>
+              <ExecutiveSummary
+                summary={d.executiveSummary}
+                busy={busy}
+                onExplore={(ids, title) => {
+                  explore();
+                  setChartSelection(true);
+                  setSummarySelection({ ids, title });
+                }}
+              />
               <ReferenceOverview d={d} explore={drilldown} />
+              <SeparationTypes
+                d={d}
+                onSelectSector={(sector, separationType) =>
+                  setFilters({
+                    ...filters,
+                    sector,
+                    ...(separationType ? { separationType } : {}),
+                  })
+                }
+                onSelect={(separationType) =>
+                  setFilters({
+                    ...filters,
+                    separationType:
+                      filters.separationType === separationType
+                        ? undefined
+                        : separationType,
+                  })
+                }
+              />
               <section className="bi-card bi-suggestions-card">
+                <ChartMenu
+                  title="O que as pessoas sugerem?"
+                  onExplore={() => drilldown()}
+                />
                 <div className="bi-card-heading">
                   <div>
                     <span className="bi-overline">IDEIAS DE MELHORIA</span>
                     <h2>O que as pessoas sugerem?</h2>
                     <p className="bi-base">
-                      Respostas à pergunta 3 · Base: {d.suggestionBase ?? 0} relatos
+                      Respostas à pergunta 3 · Base: {d.suggestionBase ?? 0}{" "}
+                      relatos
                     </p>
                   </div>
                   <span className="bi-exploratory">Exploratório</span>
                 </div>
                 {d.suggestions?.length ? (
-                  <ResponsiveContainer width="100%" height={280}>
+                  <ResponsiveContainer
+                    width="100%"
+                    height={Math.max(
+                      180,
+                      Math.min(420, d.suggestions.length * 42 + 36),
+                    )}
+                    onResize={(width) => setSuggestionWidth(width)}
+                  >
                     <BarChart
                       data={d.suggestions}
                       layout="vertical"
-                      margin={{ top: 8, right: 28, left: 12, bottom: 4 }}
+                      margin={{ top: 8, right: 32, left: 0, bottom: 4 }}
                     >
                       <CartesianGrid
                         horizontal={false}
@@ -728,26 +1059,39 @@ export function Dashboard({
                         allowDecimals={false}
                         axisLine={false}
                         tickLine={false}
+                        tick={{ fontSize: 11 }}
                       />
                       <YAxis
                         type="category"
                         dataKey="label"
-                        width={190}
+                        width={suggestionWidth < 480 ? 115 : 190}
                         axisLine={false}
                         tickLine={false}
+                        tick={{ fontSize: suggestionWidth < 480 ? 11 : 13 }}
                       />
                       <Tooltip />
                       <Bar
                         dataKey="count"
                         name="Relatos"
-                        fill="#1e61b1"
+                        fill={peoplePalette[0]}
+                        isAnimationActive={false}
                         radius={[0, 5, 5, 0]}
                         maxBarSize={24}
                         onClick={(entry) =>
                           exploreSuggestion(String(entry.payload?.label || ""))
                         }
                       >
-                        <LabelList dataKey="count" position="right" />
+                        {d.suggestions.map((row, index) => (
+                          <Cell
+                            key={row.label}
+                            fill={peoplePalette[index ? 1 : 0]}
+                          />
+                        ))}
+                        <LabelList
+                          dataKey="count"
+                          position="right"
+                          fontSize={12}
+                        />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -761,10 +1105,11 @@ export function Dashboard({
                     </p>
                   </div>
                 )}
+
                 <p className="bi-method-note">
-                  Agrupamento exploratório por palavras-chave nas sugestões;
-                  uma pesquisa pode aparecer em mais de um tema. Clique em uma
-                  barra para ler os relatos correspondentes.
+                  Agrupamento exploratório por palavras-chave nas sugestões; uma
+                  pesquisa pode aparecer em mais de um tema. Clique em uma barra
+                  para ler os relatos correspondentes.
                 </p>
               </section>
               {compare && (
@@ -792,6 +1137,10 @@ export function Dashboard({
                 <section className="bi-card">
                   <div className="bi-card-heading">
                     <div>
+                      <ChartMenu
+                        title="Assuntos declarados"
+                        onExplore={() => explore()}
+                      />
                       <h2>Assuntos declarados</h2>
                       <p className="bi-base">
                         Principal + adicional · Base: {d.classifiedBase}{" "}
@@ -799,6 +1148,7 @@ export function Dashboard({
                       </p>
                     </div>
                   </div>
+
                   <p className="bi-method-note">
                     Cada pesquisa conta uma vez por assunto, mesmo que ele
                     apareça nas duas respostas. A soma pode ultrapassar 100%.
@@ -843,6 +1193,10 @@ export function Dashboard({
                 <section className="bi-card">
                   <div className="bi-card-heading">
                     <div>
+                      <ChartMenu
+                        title="Temas nos textos livres"
+                        onExplore={() => explore()}
+                      />
                       <h2>Temas nos textos livres</h2>
                       <p className="bi-base">
                         Base: {d.textualBase} pesquisas com texto livre
@@ -893,6 +1247,7 @@ export function Dashboard({
                       </div>
                     )}
                   </div>
+
                   <p className="bi-method-note">
                     <Info size={14} />
                     Palavras-chave nas três respostas; uma contagem por
@@ -961,28 +1316,72 @@ export function Dashboard({
           )}
           {tab === "responses" && (
             <section className="bi-card bi-responses">
-              <div className="bi-card-heading">
+              <div className="pa-responses-heading">
                 <div>
-                  <span className="bi-overline">OS NÚMEROS TÊM CONTEXTO</span>
-                  <h2>Explore as respostas originais</h2>
-                  <p className="bi-base">
-                    {records.length} pesquisas neste recorte · {d.sent} enviadas
-                    no período
+                  <h2>Respostas e relatos</h2>
+                  <p>
+                    Veja os motivos, leia as sugestões e abra os detalhes de
+                    cada pesquisa.
                   </p>
+                </div>
+                <span className="pa-responses-total">
+                  <MessageSquare size={18} />
+                  {matchingRecords.length} pesquisas
+                </span>
+              </div>
+              <div
+                className="pa-response-summary"
+                aria-label="Resumo dos relatos"
+              >
+                {[
+                  {
+                    label: "Pesquisas no recorte",
+                    value: matchingRecords.length,
+                    icon: MessageSquare,
+                  },
+                  {
+                    label: "Concluídas",
+                    value: statusCounts[1].count,
+                    icon: CircleCheck,
+                  },
+                  {
+                    label: "Aguardando resposta",
+                    value: statusCounts[2].count,
+                    icon: Clock3,
+                  },
+                  {
+                    label: "Classificação sinalizada",
+                    value: matchingRecords.filter((r) => r.review).length,
+                    icon: TriangleAlert,
+                  },
+                ].map(({ label, value, icon: Icon }) => (
+                  <div key={label}>
+                    <span>
+                      <Icon size={19} />
+                    </span>
+                    <div>
+                      <strong>{value}</strong>
+                      <small>{label}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="pa-response-tools">
+                <div className="bi-response-search">
+                  <Search size={18} />
+                  <input
+                    aria-label="Buscar nas respostas"
+                    placeholder="Busque por nome, setor ou trecho de uma resposta"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
                 </div>
                 <button
                   className="bi-clear"
-                  onClick={() => {
-                    setChartSelection(false);
-                    setDrillTenure("");
-                    setCategory("");
-                    setTheme("");
-                    setSuggestionTheme("");
-                    setOnlyReview(false);
-                    setQuery("");
-                  }}
+                  disabled={!responseHasFilters}
+                  onClick={clearResponseFilters}
                 >
-                  Limpar recorte
+                  Limpar filtros dos relatos
                 </button>
               </div>
               <div className="bi-response-filters">
@@ -1031,79 +1430,76 @@ export function Dashboard({
                     checked={onlyReview}
                     onChange={(e) => setOnlyReview(e.target.checked)}
                   />
-                  Revisão pendente
+                  Classificação sinalizada
                 </label>
-                <div className="bi-response-search">
-                  <Search size={16} />
-                  <input
-                    aria-label="Buscar nas respostas"
-                    placeholder="Buscar nome ou palavra…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </div>
               </div>
+              <div
+                className="pa-response-status-tabs"
+                role="group"
+                aria-label="Filtrar relatos por andamento"
+              >
+                {statusCounts.map((status) => (
+                  <button
+                    key={status.value}
+                    aria-pressed={responseStatus === status.value}
+                    onClick={() => setResponseStatus(status.value)}
+                  >
+                    {status.label}
+                    <span>{status.count}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="pa-response-results" role="status">
+                <strong>
+                  {records.length}{" "}
+                  {records.length === 1
+                    ? "pesquisa encontrada"
+                    : "pesquisas encontradas"}
+                </strong>
+                <span>
+                  Clique em um cartão para ver a conversa e os detalhes.
+                </span>
+              </div>
+              {summarySelection && (
+                <div className="pa-summary-selection" role="status">
+                  Relatos de apoio: {summarySelection.title}{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSummarySelection(null);
+                      setChartSelection(false);
+                    }}
+                  >
+                    Limpar destaque
+                  </button>
+                </div>
+              )}
               <p className="bi-method-note">
                 {chartSelection &&
-                  "Recorte do gráfico: pesquisas concluídas e motivo principal. "}
-                {suggestionTheme &&
-                  `Tema de sugestão: ${suggestionTheme}. `}
+                  `Recorte do gráfico: pesquisas concluídas${chartReason === "any" ? "" : ` e motivo ${chartReason === "additional" ? "adicional" : "principal"}`}. `}
+                {suggestionTheme && `Tema de sugestão: ${suggestionTheme}. `}
                 {drillTenure && `Tempo de empresa: ${drillTenure}. `}O recorte
-                filtra os relatos abaixo. Os indicadores e as exportações mantêm
-                a base completa do período selecionado.
+                filtra somente os relatos. As exportações seguem os filtros
+                gerais do dashboard.
               </p>
-              {records.slice((page - 1) * 10, page * 10).map((r) => (
-                <button
-                  className="bi-response-row"
-                  key={r.id}
-                  onClick={() => onOpen(r.id)}
-                >
-                  <div className="bi-response-top">
-                    <span className="avatar">{r.name.slice(0, 1)}</span>
-                    <span>
-                      <strong>{r.name}</strong>
-                      <small>
-                        {date(r.sentAt)} · {r.status}
-                      </small>
-                    </span>
-                    {r.review && (
-                      <span className="bi-exploratory">Revisar</span>
-                    )}
-
-                    <ArrowUpRight size={17} />
-                  </div>
-                  <div className="bi-original-answers">
-                    {[
-                      "Motivo principal",
-                      "Motivo adicional",
-                      "O que poderia ter sido diferente?",
-                    ].map((label, i) => (
-                      <div key={i}>
-                        <span>{label}</span>
-                        <p>{r.answers[i] || "Ainda não respondida"}</p>
-                        {i < 2 && (
-                          <small>
-                            {(i === 0 ? r.main : r.additional) ||
-                              "Sem classificação"}
-                          </small>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {!!r.themes.length && (
-                    <div className="bi-tags">
-                      {r.themes.map((t) => (
-                        <span key={t}>{t}</span>
-                      ))}
-                    </div>
-                  )}
-                </button>
-              ))}
+              <div className="pa-response-list">
+                {records.slice((page - 1) * 10, page * 10).map((r) => (
+                  <ResponseCard key={r.id} record={r} onOpen={onOpen} />
+                ))}
+              </div>
               {!records.length && (
                 <div className="bi-chart-empty">
                   <Search size={25} />
                   <h3>Nenhuma resposta nesse recorte</h3>
-                  <p>Altere os filtros ou aguarde novos recebimentos.</p>
+                  <p>
+                    Experimente outro nome, motivo ou andamento para encontrar
+                    os relatos.
+                  </p>
+                  {responseHasFilters && (
+                    <button className="bi-clear" onClick={clearResponseFilters}>
+                      Limpar filtros dos relatos
+                    </button>
+                  )}
                 </div>
               )}
               <div className="bi-pagination">
@@ -1133,7 +1529,7 @@ export function Dashboard({
               Ver respostas <ArrowRight size={13} />
             </button>
             <button onClick={() => explore("", "", true)}>
-              Revisar ({d.review})
+              Ver sinalizadas ({d.review})
             </button>
           </footer>
         </>

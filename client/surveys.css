@@ -333,6 +333,14 @@
   font-size: 10px;
   margin-top: 10px;
 }
+.surveys-page .survey-reminder {
+  display: flex;
+}
+.surveys-page .survey-followups {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
 .surveys-page tbody tr:hover {
   background: #fafbfe;
 }
@@ -775,3 +783,60 @@
   }
 }
 
+.surveys-page .send-card .phone-with-ddd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.surveys-page .send-card .phone-with-ddd > select {
+  width: 65px;
+  flex: 0 0 65px;
+  height: 29px;
+  margin-top: 5px;
+  padding: 4px 6px;
+  border: 1px solid #d7dce4;
+  border-radius: 4px;
+  background: white;
+  font-size: 11px;
+}
+.surveys-page .send-card .phone-with-ddd > .phone-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.surveys-page .organization-entry .organization-fields select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin-top: 5px;
+  padding: 5px 8px;
+  border: 1px solid #d7dce4;
+  border-radius: 4px;
+  background: white;
+  color: #202838;
+  font: inherit;
+}
+.surveys-page .invitation-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin: 14px 0;
+  border: 1px solid #dce2ed;
+  border-radius: 7px;
+  background: #fff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.surveys-page .invitation-confirm input {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 2px 0 0;
+  flex: 0 0 17px;
+  accent-color: #e30613;
+}

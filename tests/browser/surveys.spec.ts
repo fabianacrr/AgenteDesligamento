@@ -26,6 +26,7 @@ test("Pesquisas: layout, busca, filtros, paginação e ajuda", async ({
     route.fulfill({ json: surveys }),
   );
   await page.goto("/");
+  await page.getByRole("tab", { name: "Cadastro manual" }).click();
   await expect(
     page.getByRole("heading", { name: "Pesquisas de saída", exact: true }),
   ).toBeVisible();
@@ -36,12 +37,12 @@ test("Pesquisas: layout, busca, filtros, paginação e ajuda", async ({
   await expect(page.locator("tbody tr")).toHaveCount(5);
   await page.getByRole("button", { name: /^Todas/ }).click();
   await page
-    .getByRole("textbox", { name: "Buscar por nome ou telefone" })
+    .getByRole("textbox", { name: "Buscar por nome, telefone ou analista" })
     .fill("1003");
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(page.locator("tbody tr")).toContainText("Pessoa de teste 3");
   await page
-    .getByRole("textbox", { name: "Buscar por nome ou telefone" })
+    .getByRole("textbox", { name: "Buscar por nome, telefone ou analista" })
     .fill("");
   await page.getByLabel("Período das pesquisas").selectOption("7");
   await expect(page.locator(".table-foot")).toContainText("de 9 pesquisas");
@@ -54,18 +55,21 @@ test("Pesquisas: layout, busca, filtros, paginação e ajuda", async ({
   await page.getByRole("button", { name: "Limpar filtros" }).click();
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
   await page
-    .getByRole("textbox", { name: "Buscar por nome ou telefone" })
+    .getByRole("textbox", { name: "Buscar por nome, telefone ou analista" })
     .fill("inexistente");
   await expect(
     page.getByText("Nenhuma pesquisa encontrada", { exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("textbox", { name: "Buscar por nome ou telefone" })
+    .getByRole("textbox", { name: "Buscar por nome, telefone ou analista" })
     .fill("");
-  await page.getByRole("button", { name: "Como funciona" }).click();
-  await expect(page.locator("#survey-help")).toBeVisible();
-  await page.getByRole("button", { name: "Como funciona" }).click();
-  await expect(page.locator("#survey-help")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Como funciona" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "Ajuda", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator("#survey-help")).toHaveCount(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

@@ -1,6 +1,14 @@
+import { whatsappOfflineMessage } from "../server/invitation-guards";
 import { api, ApiError } from "./api";
+import { settingsWithDefaults } from "./settings-defaults";
+import { useSession } from "./useSession";
+import { ConnectionUnavailable } from "./ConnectionUnavailable";
 import { Login } from "./Login";
+import { AccountSettings } from "./AccountSettings";
+import { PhoneInput } from "./PhoneInput";
 import { OrganizationFields } from "./OrganizationFields";
+import { PayrollInvitations } from "./PayrollInvitations";
+import { AuditHistory } from "./AuditHistory";
 import type { Organization, DashboardFilters } from "../server/organization";
 import React, {
   useState,
@@ -32,24 +40,15 @@ import {
   ChevronLeft,
   Info,
   SlidersHorizontal,
-  CircleHelp,
 } from "lucide-react";
 import "./style.css";
 import "./shell.css";
 import "./surveys.css";
+import "./payroll.css";
 import { PortalBrand } from "./PortalBrand";
 const Dashboard = lazy(() =>
   import("./dashboard/Dashboard").then((m) => ({ default: m.Dashboard })),
 );
-const categories = [
-  "Salário e benefícios",
-  "Liderança",
-  "Crescimento profissional",
-  "Jornada ou carga de trabalho",
-  "Ambiente de trabalho",
-  "Motivos pessoais",
-  "Outro motivo",
-];
 const date = (s?: string) =>
   s
     ? new Date(s).toLocaleString("pt-BR", {
@@ -72,15 +71,34 @@ function Badge({
   );
 }
 function App() {
+  const [settingsFlow, setSettingsFlow] = useState("Pedido de demissão");
+  const settingsOpeningKey =
+    settingsFlow === "Desligamento pela empresa" ? "companyOpening" : "opening";
+  const settingsPromptsKey =
+    settingsFlow === "Desligamento pela empresa"
+      ? "companyQuestionPrompts"
+      : "questionPrompts";
+  const [messagePreview, setMessagePreview] = useState<
+    { title?: string; text: string; choices: string[] }[] | null
+  >(null);
   const dashboardRequest = useRef(0);
+  const settingsDirty = useRef(false);
+  const settingsEdited = useRef(new Set<string>());
   const resendKeys = useRef(new Map<string, string>());
+  const reminderKeys = useRef(new Map<string, string>());
   const [dashboardFilters, setDashboardFilters] = useState<DashboardFilters>(
     {},
   );
   const [organization, setOrganization] = useState<Organization>({});
-  const [session, setSession] = useState<any>(null),
-    [checking, setChecking] = useState(true),
-    [page, setPage] = useState("Enviar pesquisa"),
+  const {
+    session,
+    setSession,
+    phase: accessPhase,
+    message: accessMessage,
+    retrying: accessRetrying,
+    refreshSession,
+  } = useSession();
+  const [page, setPage] = useState("Enviar pesquisa"),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
@@ -98,10 +116,11 @@ function App() {
     [reply, setReply] = useState(""),
     [mobile, setMobile] = useState(false);
   const [historyStatus, setHistoryStatus] = useState("todas");
+  const [communicated, setCommunicated] = useState(false);
+  const [invitationTab, setInvitationTab] = useState("payroll");
   const [historyPeriod, setHistoryPeriod] = useState("all");
   const [sendFilter, setSendFilter] = useState("all");
   const [showFilters, setShowFilters] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   useEffect(
     () => setHistoryPage(1),
@@ -112,19 +131,17 @@ function App() {
     connected: boolean;
   } | null>(null);
   useEffect(() => {
-    api("/session")
-      .then(setSession)
-      .catch((e: unknown) => {
-        if (!(e instanceof ApiError && e.status === 401))
-          setError(e instanceof Error ? e.message : "Não foi possível acessar o sistema.");
-      })
-      .finally(() => setChecking(false));
-    const expired = () => setSession(null);
-    window.addEventListener("session-expired", expired);
-    return () => window.removeEventListener("session-expired", expired);
-  }, []);
+    if (session) setError("");
+    else {
+      setPage("Enviar pesquisa");
+      settingsDirty.current = false;
+      settingsEdited.current.clear();
+      setSettings(null);
+      setMessagePreview(null);
+    }
+  }, [session]);
   useEffect(() => {
-    if (!session) return;
+    if (!session || session.user?.mustChangePassword) return;
     let active = true;
     const update = async () => {
       try {
@@ -142,15 +159,24 @@ function App() {
     };
   }, [session]);
   const refresh = useCallback(
-    async (force = false) => {
-      if (!session) return;
+    async (force = false, scope = dashboardFilters) => {
+      if (!session || session.user?.mustChangePassword) return;
       try {
         if (page === "Enviar pesquisa") setSurveys(await api("/surveys"));
-        if (page === "Configurações") setSettings(await api("/settings"));
+        if (page === "Configurações") {
+          const latest = settingsWithDefaults(await api("/settings"));
+          setSettings((previous: any) => {
+            if (!settingsDirty.current || !previous) return latest;
+            const next = { ...latest };
+            for (const field of settingsEdited.current)
+              next[field] = previous[field] ?? latest[field];
+            return next;
+          });
+        }
         if (page === "Dashboard") {
           const sequence = ++dashboardRequest.current;
           const result = await api(
-            `/dashboard?${new URLSearchParams({ ...dashboardFilters, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(force ? { fresh: "1" } : {}) })}`,
+            `/dashboard?${new URLSearchParams({ ...scope, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(force ? { fresh: "1" } : {}) })}`,
           );
           if (sequence === dashboardRequest.current) setDashboard(result);
         }
@@ -208,16 +234,49 @@ function App() {
     }
   }
   async function open(id: string) {
-    await act(async () =>
-      setDetail(
-        await api(
-          "/surveys/" + id,
-        ),
-      ),
-    );
+    await act(async () => setDetail(await api("/surveys/" + id)));
   }
-  if (checking)
+  if (accessPhase === "checking")
     return <main className="loading">Carregando Escuta de Saída…</main>;
+  if (accessPhase === "unavailable")
+    return (
+      <ConnectionUnavailable
+        message={accessMessage}
+        retrying={accessRetrying}
+        onRetry={() => void refreshSession()}
+      />
+    );
+  if (session?.user?.mustChangePassword)
+    return (
+      <div className="password-required-page">
+        <header className="portal-header">
+          <PortalBrand />
+        </header>
+        <main className="password-required-content">
+          <h1>Defina sua nova senha</h1>
+          <p>
+            Sua senha foi redefinida pelo administrador. Troque a senha
+            temporária para acessar a plataforma.
+          </p>
+          <AccountSettings
+            user={session.user}
+            manage={false}
+            onUpdated={() => void refreshSession()}
+          />
+          <button
+            type="button"
+            onClick={() =>
+              void act(async () => {
+                await api("/logout", {});
+                setSession(null);
+              })
+            }
+          >
+            Sair
+          </button>
+        </main>
+      </div>
+    );
   if (!session)
     return (
       <Login
@@ -227,11 +286,22 @@ function App() {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           void act(async () => {
-            await api("/login", {
-              user: f.get("user"),
-              password: f.get("password"),
-            });
-            setSession(await api("/session"));
+            try {
+              await api("/login", {
+                user: f.get("user"),
+                password: f.get("password"),
+              });
+            } catch (error) {
+              if (
+                error instanceof ApiError &&
+                (!error.status || error.status >= 500)
+              ) {
+                await refreshSession();
+                return;
+              }
+              throw error;
+            }
+            await refreshSession();
           });
         }}
       />
@@ -241,6 +311,10 @@ function App() {
     { label: "Dashboard", icon: ChartNoAxesCombined },
     ...(page === "Dashboard"
       ? [{ label: "Respostas", icon: MessageSquare }]
+      : []),
+    { label: "Minha conta", icon: Settings },
+    ...(session.user?.role === "master"
+      ? [{ label: "Usuários", icon: Settings }]
       : []),
     { label: "Configurações", icon: Settings },
   ];
@@ -262,7 +336,10 @@ function App() {
     return (
       (!query ||
         s.name.toLocaleLowerCase("pt-BR").includes(query) ||
-        (digits.length > 0 && s.phone.replace(/\D/g, "").includes(digits))) &&
+        (s.invitedBy || "").toLocaleLowerCase("pt-BR").includes(query) ||
+        (!query.includes("@") &&
+          digits.length > 0 &&
+          s.phone.replace(/\D/g, "").includes(digits))) &&
       (historyStatus === "todas" || s.status === historyStatus) &&
       (sendFilter === "all" || s.sendStatus === sendFilter)
     );
@@ -320,35 +397,28 @@ function App() {
                   ? "Verificando WhatsApp"
                   : "WhatsApp desconectado"}
           </span>
-          <button
-            className="header-help"
-            aria-label="Ajuda"
-            title="Ajuda"
-            onClick={() => {
-              setPage("Enviar pesquisa");
-              setShowHelp(true);
-              setMobile(false);
-            }}
+          <span
+            className="header-user"
+            title={session.user?.name || "Recursos Humanos"}
           >
-            <CircleHelp size={17} />
-          </button>
-          <span className="header-user" title="Recursos Humanos">
-            RH
+            {session.user?.name?.slice(0, 2).toUpperCase() || "RH"}
           </span>
-          <button
-            className="header-logout"
-            aria-label="Sair"
-            title="Sair"
-            onClick={() =>
-              void act(async () => {
-                await api("/logout", {});
-                setSession(null);
-                setDetail(null);
-              })
-            }
-          >
-            <LogOut size={15} />
-          </button>
+          {!session.passwordless && (
+            <button
+              className="header-logout"
+              aria-label="Sair"
+              title="Sair"
+              onClick={() =>
+                void act(async () => {
+                  await api("/logout", {});
+                  setSession(null);
+                  setDetail(null);
+                })
+              }
+            >
+              <LogOut size={15} />
+            </button>
+          )}
         </div>
       </header>
       <aside className={mobile ? "sidebar open" : "sidebar"}>
@@ -386,37 +456,33 @@ function App() {
           <div className="profile">
             <span className="avatar">RH</span>
             <div>
-              Recursos Humanos<small>Acesso autorizado</small>
+              {session.user?.name || "Recursos Humanos"}
+              <small>
+                {session.user?.role === "master"
+                  ? "Administrador"
+                  : "Acesso autorizado"}
+              </small>
             </div>
-            <button
-              aria-label="Sair"
-              title="Sair"
-              onClick={() =>
-                void act(async () => {
-                  await api("/logout", {});
-                  setSession(null);
-                  setDetail(null);
-                })
-              }
-            >
-              <LogOut size={18} />
-            </button>
+            {!session.passwordless && (
+              <button
+                aria-label="Sair"
+                title="Sair"
+                onClick={() =>
+                  void act(async () => {
+                    await api("/logout", {});
+                    setSession(null);
+                    setDetail(null);
+                  })
+                }
+              >
+                <LogOut size={18} />
+              </button>
+            )}
           </div>
         </div>
       </aside>
       <div className="workspace">
-        {session.demo && (
-          <div className="demo-banner">
-            MODO DE DEMONSTRAÇÃO · Dados fictícios separados · Nenhuma mensagem
-            real é enviada
-          </div>
-        )}
-        {session.local && (
-          <div className="demo-banner" role="status">
-            TESTE LOCAL · WhatsApp real: mensagens podem ser enviadas · Dados
-            salvos neste servidor, sem Google Sheets
-          </div>
-        )}
+        {session.demo && <div className="demo-banner"></div>}
         <main
           className={
             "main " +
@@ -435,14 +501,20 @@ function App() {
                   ? "Pesquisas de saída"
                   : page === "Dashboard"
                     ? "Inteligência da escuta."
-                    : "Tudo pronto para escutar."}
+                    : page === "Minha conta" || page === "Usuários"
+                      ? page
+                      : "Tudo pronto para escutar."}
               </h1>
               <p>
                 {page === "Enviar pesquisa"
                   ? "Envie convites e acompanhe as respostas em um só lugar."
                   : page === "Dashboard"
                     ? "Entenda os motivos das saídas e transforme relatos em ações."
-                    : "Gerencie a conexão do WhatsApp e a apresentação da pesquisa."}
+                    : page === "Minha conta"
+                      ? "Gerencie sua senha de acesso."
+                      : page === "Usuários"
+                        ? "Gerencie os acessos individuais da equipe do RH."
+                        : "Gerencie a conexão do WhatsApp e a apresentação da pesquisa."}
               </p>
             </div>
             {page === "Dashboard" ? (
@@ -494,161 +566,163 @@ function App() {
           )}
           {page === "Enviar pesquisa" && (
             <>
-              <section className="send-grid">
-                <div className="card send-card">
-                  <div className="section-head">
-                    <div>
-                      <h2>Novo convite</h2>
-                    </div>
-                    <button
-                      className="help-toggle"
-                      aria-expanded={showHelp}
-                      aria-controls="survey-help"
-                      onClick={() => setShowHelp(!showHelp)}
-                    >
-                      Como funciona <ChevronRight size={16} />
-                    </button>
-                  </div>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void act(async () => {
-                        const result = await api("/surveys", {
-                          name,
-                          phone,
-                          key: requestKey,
-                          again,
-                          context: organization,
-                        });
-                        await refresh();
-                        setRequestKey(crypto.randomUUID());
-                        if (result.sendStatus === "enviada") {
-                          setName("");
-                          setPhone("");
-                          setAgain(false);
-                          setOrganization({});
-                          setNotice(
-                            "Mensagem enviada ao WhatsApp. A entrega e a leitura não estão confirmadas.",
-                          );
-                        } else
-                          setError(
-                            "Envio " +
-                              result.sendStatus +
-                              ". Confira os detalhes antes de tentar novamente.",
-                          );
-                      });
-                    }}
+              <section className="card payroll-invitation">
+                <div
+                  className="invitation-tabs"
+                  role="tablist"
+                  aria-label="Origem dos convites"
+                >
+                  <button
+                    role="tab"
+                    aria-selected={invitationTab === "payroll"}
+                    onClick={() => setInvitationTab("payroll")}
                   >
-                    <label>
-                      Nome da pessoa
-                      <input
-                        placeholder="Digite o nome completo"
-                        autoComplete="name"
-                        value={name}
-                        onChange={(e) => {
-                          setName(e.target.value);
+                    Desligamentos da folha
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={invitationTab === "manual"}
+                    onClick={() => setInvitationTab("manual")}
+                  >
+                    Cadastro manual
+                  </button>
+                </div>
+                <div
+                  hidden={invitationTab !== "payroll"}
+                  role="tabpanel"
+                  aria-label="Desligamentos da folha"
+                >
+                  <PayrollInvitations
+                    connected={!!connection?.connected || !!session.demo}
+                    onSent={async () => {
+                      await refresh(true);
+                    }}
+                  />
+                </div>
+                <div
+                  className="send-grid"
+                  hidden={invitationTab !== "manual"}
+                  role="tabpanel"
+                  aria-label="Cadastro manual"
+                >
+                  <div className="card send-card">
+                    <div className="section-head">
+                      <div>
+                        <h2>Novo convite</h2>
+                      </div>
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void act(async () => {
+                          const result = await api("/surveys", {
+                            name,
+                            phone,
+                            key: requestKey,
+                            again,
+                            context: organization,
+                            communicated,
+                          });
+                          await refresh();
                           setRequestKey(crypto.randomUUID());
-                        }}
-                        required
-                        minLength={2}
-                        maxLength={100}
-                      />
-                    </label>
-                    <label>
-                      WhatsApp com DDD
-                      <div className="phone-input">
-                        <span>+55</span>
+                          if (result.sendStatus === "enviada") {
+                            setName("");
+                            setPhone("");
+                            setAgain(false);
+                            setOrganization({});
+                            setCommunicated(false);
+                            setNotice(
+                              "Mensagem enviada ao WhatsApp. A entrega e a leitura não estão confirmadas.",
+                            );
+                          } else
+                            setError(
+                              result.sendError ||
+                                "Envio " +
+                                  result.sendStatus +
+                                  ". Confira os detalhes antes de tentar novamente.",
+                            );
+                        });
+                      }}
+                    >
+                      <label>
+                        Nome da pessoa
                         <input
-                          aria-label="WhatsApp com DDD"
-                          placeholder="(81) 99999-9999"
-                          type="tel"
-                          autoComplete="tel-national"
-                          value={phone}
+                          placeholder="Digite o nome completo"
+                          autoComplete="name"
+                          value={name}
                           onChange={(e) => {
-                            setPhone(e.target.value);
+                            setName(e.target.value);
+                            setCommunicated(false);
                             setRequestKey(crypto.randomUUID());
                           }}
                           required
+                          minLength={2}
+                          maxLength={100}
+                        />
+                      </label>
+                      <label>
+                        WhatsApp com DDD
+                        <PhoneInput
+                          value={phone}
+                          onChange={(value) => {
+                            setPhone(value);
+                            setCommunicated(false);
+                            setRequestKey(crypto.randomUUID());
+                          }}
+                        />
+                      </label>
+                      <div className="organization-entry">
+                        <OrganizationFields
+                          fields={["unit", "sector", "separationType"]}
+                          suggestions={organizationSuggestions}
+                          value={organization}
+                          onChange={(value) => {
+                            setOrganization(value);
+                            setCommunicated(false);
+                            setRequestKey(crypto.randomUUID());
+                          }}
                         />
                       </div>
-                    </label>
-                    <div className="organization-entry">
-                      <OrganizationFields
-                        fields={["region", "sector"]}
-                        suggestions={organizationSuggestions}
-                        value={organization}
-                        onChange={(value) => {
-                          setOrganization(value);
-                          setRequestKey(crypto.randomUUID());
-                        }}
-                      />
-                    </div>
-                    <details className="organization-details">
-                      <summary>
-                        Outros dados para análise (unidade e tempo de empresa)
-                      </summary>
-                      <OrganizationFields
-                        fields={["unit", "hiredAt", "exitDate"]}
-                        suggestions={organizationSuggestions}
-                        value={organization}
-                        onChange={(value) => {
-                          setOrganization(value);
-                          setRequestKey(crypto.randomUUID());
-                        }}
-                      />
-                    </details>
-                    {again && (
-                      <div className="alert">
-                        Nova pesquisa explicitamente selecionada. O histórico
-                        será preservado.
-                      </div>
-                    )}
-                    <button className="primary" disabled={busy}>
-                      <Send size={17} />
-                      {busy ? "Confirmando envio…" : "Enviar convite"}
-                      <ArrowUpRight size={17} />
-                    </button>
-                  </form>
-                </div>
-                <div className="how-card" id="survey-help" hidden={!showHelp}>
-                  <span className="eyebrow">
-                    SIMPLES PARA VOCÊ. LEVE PARA QUEM RESPONDE.
-                  </span>
-                  <h2>
-                    Uma conversa curta.
-                    <br />
-                    Uma escuta que faz diferença.
-                  </h2>
-                  <div className="steps">
-                    {[
-                      [
-                        "01",
-                        "Envie o convite",
-                        "A apresentação e a primeira pergunta chegam pelo WhatsApp.",
-                      ],
-                      [
-                        "02",
-                        "Dê espaço para a resposta",
-                        "São três perguntas, uma por vez. A participação é opcional.",
-                      ],
-                      [
-                        "03",
-                        "Transforme em melhorias",
-                        "Acompanhe os motivos e as respostas no dashboard.",
-                      ],
-                    ].map(([n, t, p]) => (
-                      <div key={n}>
-                        <span>{n}</span>
-                        <div>
-                          <h3>{t}</h3>
-                          <p>{p}</p>
+                      {organization.separationType ===
+                        "Desligamento pela empresa" && (
+                        <label className="invitation-confirm">
+                          <input
+                            type="checkbox"
+                            required
+                            checked={communicated}
+                            onChange={(event) =>
+                              setCommunicated(event.target.checked)
+                            }
+                          />
+                          Confirmo que essa pessoa já foi comunicada sobre o
+                          desligamento pela empresa.
+                        </label>
+                      )}
+                      {again && (
+                        <div className="alert">
+                          Nova pesquisa explicitamente selecionada. O histórico
+                          será preservado.
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="how-footer">
-                    <MessageSquare size={17} /> Cada resposta é uma oportunidade
-                    de evoluir.
+                      )}
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={(event) => {
+                          if (
+                            connection?.connected === false &&
+                            !session.demo
+                          ) {
+                            event.preventDefault();
+                            setNotice("");
+                            setError(whatsappOfflineMessage);
+                          }
+                        }}
+                      >
+                        <Send size={17} />
+                        {busy ? "Confirmando envio…" : "Enviar convite"}
+                        <ArrowUpRight size={17} />
+                      </button>
+                    </form>
                   </div>
                 </div>
               </section>
@@ -664,8 +738,8 @@ function App() {
                     <div className="search">
                       <Search size={16} />
                       <input
-                        aria-label="Buscar por nome ou telefone"
-                        placeholder="Buscar por nome ou telefone"
+                        aria-label="Buscar por nome, telefone ou analista"
+                        placeholder="Buscar por nome, telefone ou analista"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                       />
@@ -748,8 +822,8 @@ function App() {
                     <thead>
                       <tr>
                         <th>PESSOA</th>
-                        <th>REGIÃO / SETOR</th>
-                        <th>ENVIADO EM</th>
+                        <th>UNIDADE / SETOR</th>
+                        <th>ENVIO / ANALISTA</th>
                         <th>SITUAÇÃO</th>
                         <th>AÇÕES</th>
                       </tr>
@@ -768,12 +842,21 @@ function App() {
                               </div>
                             </div>
                           </td>
-                          <td data-label="Região / Setor">
-                            <strong>{s.region || "Não informado"}</strong>
+                          <td data-label="Unidade / Setor">
+                            <strong>{s.unit || "Não informado"}</strong>
                             <small>{s.sector || "Setor não informado"}</small>
                           </td>
                           <td data-label="Envio">
                             {date(s.sentAt || s.createdAt)}
+                            <small
+                              className="survey-analyst"
+                              title={
+                                s.invitedBy ||
+                                "Autoria não registrada nesta pesquisa antiga"
+                              }
+                            >
+                              Enviado por: {s.invitedBy || "Não registrado"}
+                            </small>
                             {!s.sentAt && (
                               <small>Criação · envio não confirmado</small>
                             )}
@@ -810,7 +893,7 @@ function App() {
                             </div>
                             <small>
                               {Math.min(s.question, 3)} de 3 respostas
-                              {s.review ? " · Revisão pendente" : ""}
+                              {s.review ? " · Classificação sinalizada" : ""}
                             </small>
                             {s.sendStatus !== "enviada" && (
                               <small className="send-state">
@@ -825,43 +908,106 @@ function App() {
                             >
                               Ver respostas <ArrowUpRight size={15} />
                             </button>
-                            <button
-                              className="text-button secondary"
-                              disabled={busy}
-                              onClick={() => {
-                                const active = [
-                                  "aguardando",
-                                  "em andamento",
-                                ].includes(s.status);
-                                if (
-                                  !window.confirm(
-                                    `Enviar uma nova pesquisa para ${s.name} (${s.phone})?${active ? " A pesquisa ativa será encerrada e uma nova conversa começará." : " Se houver outra pesquisa ativa para este número, ela será encerrada."} O histórico será preservado.`,
+                            <div className="survey-followups">
+                              <button
+                                className="text-button secondary"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (
+                                    connection?.connected === false &&
+                                    !session.demo
+                                  ) {
+                                    setNotice("");
+                                    setError(whatsappOfflineMessage);
+                                    return;
+                                  }
+                                  const active = [
+                                    "aguardando",
+                                    "em andamento",
+                                  ].includes(s.status);
+                                  if (
+                                    !window.confirm(
+                                      `Enviar uma nova pesquisa para ${s.name} (${s.phone})?${active ? " A pesquisa ativa será encerrada e uma nova conversa começará." : " Se houver outra pesquisa ativa para este número, ela será encerrada."} O histórico será preservado.${s.separationType === "Desligamento pela empresa" ? " Ao confirmar, declaro que essa pessoa já foi comunicada sobre o desligamento pela empresa." : ""}`,
+                                    )
                                   )
-                                )
-                                  return;
-                                void act(async () => {
-                                  const key =
-                                    resendKeys.current.get(s.id) ||
-                                    crypto.randomUUID();
-                                  resendKeys.current.set(s.id, key);
-                                  const result = await api(
-                                    `/surveys/${s.id}/restart`,
-                                    { key },
-                                  );
-                                  await refresh(true);
-                                  if (result.sendStatus !== "enviada")
-                                    throw Error(
-                                      `Envio ${result.sendStatus}. Confira os detalhes da nova pesquisa antes de tentar novamente.`,
+                                    return;
+                                  void act(async () => {
+                                    const key =
+                                      resendKeys.current.get(s.id) ||
+                                      crypto.randomUUID();
+                                    resendKeys.current.set(s.id, key);
+                                    const result = await api(
+                                      `/surveys/${s.id}/restart`,
+                                      {
+                                        key,
+                                        communicated:
+                                          s.separationType ===
+                                          "Desligamento pela empresa",
+                                      },
                                     );
-                                  resendKeys.current.delete(s.id);
-                                  setNotice(
-                                    "Nova pesquisa enviada ao mesmo número. O histórico anterior foi preservado.",
-                                  );
-                                });
-                              }}
-                            >
-                              Enviar novamente
-                            </button>
+                                    await refresh(true);
+                                    if (result.sendStatus !== "enviada") {
+                                      if (result.sendStatus === "falha")
+                                        resendKeys.current.delete(s.id);
+                                      if (result.id)
+                                        setDetail(
+                                          await api(`/surveys/${result.id}`),
+                                        );
+                                      throw Error(
+                                        result.sendError ||
+                                          `Envio ${result.sendStatus}. Confira os detalhes da nova pesquisa antes de tentar novamente.`,
+                                      );
+                                    }
+                                    resendKeys.current.delete(s.id);
+                                    setNotice(
+                                      "Nova pesquisa enviada ao mesmo número. O histórico anterior foi preservado.",
+                                    );
+                                  });
+                                }}
+                              >
+                                Enviar novamente
+                              </button>
+                              {["aguardando", "em andamento"].includes(
+                                s.status,
+                              ) &&
+                                s.sendStatus === "enviada" && (
+                                  <button
+                                    className="text-button secondary survey-reminder"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void act(async () => {
+                                        const key =
+                                          reminderKeys.current.get(s.id) ||
+                                          crypto.randomUUID();
+                                        reminderKeys.current.set(s.id, key);
+                                        const result = await api(
+                                          `/surveys/${s.id}/reminder`,
+                                          { key },
+                                        );
+                                        if (result.status !== "sent") {
+                                          if (result.status === "failed")
+                                            reminderKeys.current.delete(s.id);
+                                          await refresh();
+                                          setDetail(
+                                            await api(`/surveys/${s.id}`),
+                                          );
+                                          throw Error(
+                                            result.failureReason ||
+                                              "Lembrete sem confirmação de envio. Confira os detalhes da pesquisa antes de tentar novamente.",
+                                          );
+                                        }
+                                        reminderKeys.current.delete(s.id);
+                                        await refresh();
+                                        setNotice(
+                                          "Lembrete enviado. A pesquisa e as respostas anteriores foram preservadas.",
+                                        );
+                                      })
+                                    }
+                                  >
+                                    Enviar lembrete
+                                  </button>
+                                )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -938,15 +1084,21 @@ function App() {
                 }}
                 onRefresh={() => void refresh(true)}
                 onOpen={(id) => void open(id)}
-                mode={
-                  session.demo
-                    ? "demo"
-                    : session.local
-                      ? "local"
-                      : "real"
-                }
+                mode={session.demo ? "demo" : session.local ? "local" : "real"}
               />
             </Suspense>
+          )}
+          {(page === "Minha conta" ||
+            (page === "Usuários" && session.user?.role === "master")) && (
+            <AccountSettings
+              key={page}
+              user={session.user}
+              manage={page === "Usuários"}
+              onManage={() => {
+                if (session.user?.role === "master") setPage("Usuários");
+              }}
+              onUpdated={() => void refreshSession()}
+            />
           )}
           {page === "Configurações" &&
             (settings ? (
@@ -1007,72 +1159,69 @@ function App() {
                     Conectar / reconectar
                   </button>
                   <p className="muted">
-                    O WPPConnect automatiza o WhatsApp Web. Backend e navegador
-                    precisam permanecer ativos. Reconectar não dispara pesquisas
-                    nem reenvios em massa.
-                  </p>
-                  <hr />
-                  <h3>Armazenamento</h3>
-                  <p>
-                    {settings.local
-                      ? "Teste local: pesquisas salvas em arquivo protegido neste servidor. Não é necessário configurar o JSON do Google. Os dados de teste não são migrados automaticamente para a planilha."
-                      : settings.demo
-                        ? "Demonstração: dados fictícios locais e mensagens simuladas."
-                        : "Google Sheets privado, acessado apenas pelo backend."}
-                  </p>
-                  {settings.googleSheet?.id && (
-                    <p>
-                      <a
-                        href={`https://docs.google.com/spreadsheets/d/${encodeURIComponent(settings.googleSheet.id)}/edit`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Abrir planilha configurada
-                      </a>
-                      <br />
-                      {settings.googleSheet.active
-                        ? "Destino das pesquisas e do histórico de mensagens do bot e da pessoa."
-                        : "Destino preparado. Este modo ainda não grava no Google Sheets; configure o acesso Google e APP_MODE=real para ativar."}
-                    </p>
-                  )}
-                  <hr />
-                  <h3>Respostas em recuperação</h3>
-                  <p>
-                    {settings.pendingInbox} mensagens preservadas localmente
-                    após falha de armazenamento. Abra a pesquisa no histórico e
-                    use “Processar respostas pendentes” após restabelecer a
-                    planilha.
-                  </p>
-                  <hr />
-                  <h3>Interpretação com IA</h3>
-                  <p>
-                    {settings.aiConfigured
-                      ? "Provedor configurado no backend."
-                      : "Provedor não configurado. Textos livres serão preservados para revisão do RH; respostas numéricas continuam funcionando."}
+                    O WhatsApp usa Baileys. Mantenha o servidor ativo e a sessão
+                    salva para reconectar. Reconectar não dispara pesquisas nem
+                    reenvios em massa.
                   </p>
                 </section>
                 <section className="card chart">
-                  <h2>Apresentação da pesquisa</h2>
+                  <h2>Apresentação e perguntas da pesquisa</h2>
                   <p>
                     Enviada junto com a primeira pergunta. Use [Nome] para
-                    personalizar. Ajuste a estimativa de duração após medir o
-                    piloto.
+                    personalizar. As alterações valem para novas pesquisas. Ao
+                    editar, mantenha o tema de cada pergunta. As categorias e os
+                    botões de resposta são compartilhados entre os dois
+                    roteiros.
                   </p>
                   <form
+                    onChange={(event) => {
+                      settingsDirty.current = true;
+                      settingsEdited.current.add(
+                        event.target.getAttribute("name") || "surveyContent",
+                      );
+                    }}
                     onSubmit={(e) => {
                       e.preventDefault();
                       void act(async () => {
                         await api(
                           "/settings",
-                          { opening: settings.opening },
+                          {
+                            opening: settings.opening,
+                            questionPrompts: settings.questionPrompts,
+                            companyOpening: settings.companyOpening,
+                            companyQuestionPrompts:
+                              settings.companyQuestionPrompts,
+                            surveyContent: settings.surveyContent,
+                          },
                           "PUT",
                         );
+                        settingsDirty.current = false;
+                        settingsEdited.current.clear();
                         setNotice(
-                          "Apresentação salva para as próximas pesquisas.",
+                          "Apresentação e perguntas salvas para as próximas pesquisas.",
                         );
                       });
                     }}
                   >
+                    <label>
+                      Roteiro da pesquisa
+                      <select
+                        value={settingsFlow}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          setSettingsFlow(e.target.value);
+                          setMessagePreview(null);
+                        }}
+                      >
+                        <option>Pedido de demissão</option>
+                        <option>Desligamento pela empresa</option>
+                      </select>
+                    </label>
+                    <p className="muted">
+                      Editando: <strong>{settingsFlow}</strong>. O bot usa este
+                      roteiro conforme o tipo de desligamento escolhido no
+                      convite.
+                    </p>
                     <label>
                       Mensagem inicial
                       <textarea
@@ -1080,20 +1229,205 @@ function App() {
                         minLength={20}
                         maxLength={2000}
                         required
-                        value={settings.opening}
-                        onChange={(e) =>
-                          setSettings({ ...settings, opening: e.target.value })
-                        }
+                        name={settingsOpeningKey}
+                        value={settings[settingsOpeningKey] ?? ""}
+                        onChange={(e) => {
+                          setMessagePreview(null);
+                          setSettings({
+                            ...settings,
+                            [settingsOpeningKey]: e.target.value,
+                          });
+                        }}
                       />
                     </label>
+                    {settings[settingsPromptsKey]?.map(
+                      (question: string, index: number) => (
+                        <div key={index}>
+                          <label>
+                            Pergunta {index + 1} —{" "}
+                            {
+                              [
+                                settingsFlow === "Desligamento pela empresa"
+                                  ? "Aspecto principal"
+                                  : "Motivo principal",
+                                settingsFlow === "Desligamento pela empresa"
+                                  ? "Aspecto adicional"
+                                  : "Motivo adicional",
+                                "Sugestão de melhoria",
+                              ][index]
+                            }
+                            <textarea
+                              rows={3}
+                              minLength={10}
+                              maxLength={600}
+                              required
+                              name={settingsPromptsKey}
+                              value={question}
+                              onChange={(e) => {
+                                setMessagePreview(null);
+                                setSettings({
+                                  ...settings,
+                                  [settingsPromptsKey]: settings[
+                                    settingsPromptsKey
+                                  ].map((text: string, i: number) =>
+                                    i === index ? e.target.value : text,
+                                  ),
+                                });
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Opções da pergunta {index + 1}
+                            <textarea
+                              rows={8}
+                              required
+                              aria-label={`Opções da pergunta ${index + 1}`}
+                              value={
+                                (index === 2
+                                  ? settings.surveyContent?.improvementOptions
+                                  : settings.surveyContent?.reasonOptions?.[
+                                      index
+                                    ]
+                                )?.join("\n") ?? ""
+                              }
+                              onChange={(e) => {
+                                setMessagePreview(null);
+                                const content = { ...settings.surveyContent };
+                                if (index === 2)
+                                  content.improvementOptions =
+                                    e.target.value.split("\n");
+                                else {
+                                  content.reasonOptions = [
+                                    ...(content.reasonOptions ?? [[], []]),
+                                  ];
+                                  content.reasonOptions[index] =
+                                    e.target.value.split("\n");
+                                }
+                                setSettings({
+                                  ...settings,
+                                  surveyContent: content,
+                                });
+                              }}
+                            />
+                          </label>
+                          <p className="muted">
+                            Uma opção por linha, de 3 a 80 caracteres.{" "}
+                            {index === 2
+                              ? "Até 9 sugestões. Pular é incluído automaticamente."
+                              : `Até 8 motivos.${index === 1 ? " Nenhum outro motivo é incluído automaticamente; o motivo principal já escolhido fica oculto." : ""}`}
+                          </p>
+                        </div>
+                      ),
+                    )}
+                    <details>
+                      <summary>Outras mensagens do WhatsApp</summary>
+                      <p>
+                        Use [Nome] para personalizar. As instruções para
+                        escolher ou pular são acrescentadas automaticamente pelo
+                        sistema.
+                      </p>
+                      {[
+                        ["closing", "Mensagem de encerramento"],
+                        ["otherDetail", "Pedido de detalhe de outro motivo"],
+                        [
+                          "suggestionDetail",
+                          "Orientação para escrever sugestão",
+                        ],
+                        ["cancelled", "Mensagem quando a pessoa desiste"],
+                        [
+                          "humanClosing",
+                          "Encerramento ao pedir atendimento humano",
+                        ],
+                        ["reminder", "Introdução do lembrete manual"],
+                        [
+                          "repeatedReason",
+                          "Orientação quando o motivo é repetido",
+                        ],
+                      ].map(([key, label]) => (
+                        <label key={key}>
+                          {label}
+                          <textarea
+                            rows={3}
+                            required
+                            minLength={10}
+                            maxLength={
+                              key === "closing" || key === "reminder"
+                                ? 1000
+                                : 600
+                            }
+                            value={settings.surveyContent?.[key] ?? ""}
+                            onChange={(e) => {
+                              setMessagePreview(null);
+                              setSettings({
+                                ...settings,
+                                surveyContent: {
+                                  ...settings.surveyContent,
+                                  [key]: e.target.value,
+                                },
+                              });
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </details>
                     <button className="primary" disabled={busy}>
                       <Check size={17} />
-                      Salvar apresentação
+                      Salvar apresentação e perguntas
+                    </button>
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void act(async () => {
+                          const preview = await api("/settings/preview", {
+                            separationType: settingsFlow,
+                            opening: settings.opening,
+                            questionPrompts: settings.questionPrompts,
+                            companyOpening: settings.companyOpening,
+                            companyQuestionPrompts:
+                              settings.companyQuestionPrompts,
+                            surveyContent: settings.surveyContent,
+                          });
+                          setMessagePreview(preview.messages);
+                        })
+                      }
+                    >
+                      Visualizar mensagens completas
                     </button>
                   </form>
+                  {messagePreview && (
+                    <section aria-label="Prévia das mensagens do WhatsApp">
+                      <h3>Prévia das mensagens completas — {settingsFlow}</h3>
+                      <p>
+                        Exemplo com o rascunho atual. Não salva alterações nem
+                        envia mensagens. A segunda pergunta pode excluir o
+                        motivo já escolhido.
+                      </p>
+                      {messagePreview.map((message, index) => (
+                        <div className="answer" key={index}>
+                          <strong>
+                            {message.title ?? `Pergunta ${index + 1}`}
+                          </strong>
+                          <p className="pre">{message.text}</p>
+                          {settings.whatsappInteractive && (
+                            <details>
+                              <summary>Opções no menu</summary>
+                              <ul>
+                                {message.choices.map((label) => (
+                                  <li key={label}>{label}</li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </div>
+                      ))}
+                    </section>
+                  )}
                   <div className="form-note">
-                    <ShieldCheck size={15} /> As três perguntas são fixas.
-                    Lembretes automáticos estão desativados.
+                    <ShieldCheck size={15} /> As instruções de seleção e pulo
+                    são mantidas pelo sistema. Lembretes automáticos estão
+                    desativados.
                   </div>
                 </section>
               </div>
@@ -1135,81 +1469,133 @@ function App() {
             <Badge tone={detail.status === "concluída" ? "green" : ""}>
               {detail.status}
             </Badge>
+            {detail.invitedBy && (
+              <p className="muted">
+                Convite enviado por: <strong>{detail.invitedBy}</strong>
+              </p>
+            )}
+            <AuditHistory events={detail.audit} />
             <details className="organization-details">
-                <summary>Região, unidade, setor e datas</summary>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    void act(async () => {
-                      await api(
-                        `/surveys/${detail.id}/context`,
-                        Object.fromEntries(
-                          [
-                            "region",
-                            "unit",
-                            "sector",
-                            "hiredAt",
-                            "exitDate",
-                          ].map((k) => [k, f.get(k)]),
-                        ),
-                      );
-                      setNotice("Dados organizacionais atualizados.");
-                      await refresh(true);
-                    });
+              <summary>Unidade e setor</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  void act(async () => {
+                    const context = {
+                      unit: String(f.get("unit") || "").trim(),
+                      sector: String(f.get("sector") || "").trim(),
+                      separationType: String(f.get("separationType") || ""),
+                    };
+                    await api(`/surveys/${detail.id}/context`, context);
+                    const nextFilters = { ...dashboardFilters };
+                    let removedFilter = false;
+                    for (const key of [
+                      "unit",
+                      "sector",
+                      "separationType",
+                    ] as const) {
+                      if (
+                        nextFilters[key] &&
+                        nextFilters[key] !== (context[key] || "Não informado")
+                      ) {
+                        delete nextFilters[key];
+                        removedFilter = true;
+                      }
+                    }
+                    if (removedFilter) setDashboardFilters(nextFilters);
+                    await refresh(true, nextFilters);
+                    setNotice(
+                      "Dados organizacionais atualizados." +
+                        (removedFilter
+                          ? " Filtros incompatíveis removidos do dashboard."
+                          : ""),
+                    );
+                  });
+                }}
+              >
+                <OrganizationFields
+                  value={{
+                    region: detail.region,
+                    unit: detail.unit,
+                    sector: detail.sector,
+                    separationType: detail.separationType,
                   }}
-                >
-                  <div className="organization-fields">
-                    {(
-                      [
-                        ["region", "Região"],
-                        ["unit", "Unidade"],
-                        ["sector", "Setor"],
-                        ["hiredAt", "Data de admissão"],
-                        ["exitDate", "Data do desligamento"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label key={detail.id + key}>
-                        {label}
-                        <input
-                          name={key}
-                          type={
-                            key === "hiredAt" || key === "exitDate"
-                              ? "date"
-                              : "text"
-                          }
-                          maxLength={key === "region" ? 80 : 100}
-                          defaultValue={detail[key] || ""}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <button className="outline" disabled={busy}>
-                    Salvar dados organizacionais
-                  </button>
-                  {notice === "Dados organizacionais atualizados." && (
-                    <p role="status">{notice}</p>
-                  )}
-                </form>
+                  suggestions={organizationSuggestions}
+                  fields={["unit", "sector", "separationType"]}
+                  onChange={(value) => setDetail({ ...detail, ...value })}
+                />
+                <button className="outline" disabled={busy}>
+                  Salvar dados organizacionais
+                </button>
+                {notice.startsWith("Dados organizacionais atualizados.") && (
+                  <p role="status">{notice}</p>
+                )}
+              </form>
             </details>
             {detail.review && (
               <div className="alert">
-                Classificação pendente de revisão pelo RH.
+                A classificação automática requer atenção. Consulte a resposta
+                original; a edição pelo RH está bloqueada.
               </div>
             )}
+            {!session.demo &&
+              detail.messages.some(
+                (m: any) => m.direction === "out" && m.status === "sent",
+              ) && (
+                <div className="pending">
+                  <h3>Entrega no WhatsApp</h3>
+                  <button
+                    className="outline"
+                    disabled={busy}
+                    onClick={() => void open(detail.id)}
+                  >
+                    Atualizar entrega
+                  </button>
+                  {detail.messages
+                    .filter(
+                      (m: any) => m.direction === "out" && m.status === "sent",
+                    )
+                    .map((m: any) => (
+                      <p key={m.id}>
+                        {m.kind === "opening"
+                          ? "Convite"
+                          : m.kind === "reminder"
+                            ? "Lembrete"
+                            : "Mensagem"}
+                        :{" "}
+                        {m.deliveryStatus === "read"
+                          ? "leitura confirmada"
+                          : m.deliveryStatus === "delivered"
+                            ? "entrega confirmada no destinatário"
+                            : m.deliveryStatus === "error"
+                              ? "erro informado pelo WhatsApp"
+                              : "aceita pelo servidor; entrega ao destinatário ainda sem confirmação"}
+                        .
+                      </p>
+                    ))}
+                </div>
+              )}
             {[
               "Motivo principal",
               "Motivo adicional",
-              "O que poderia ter sido diferente?",
+              "O que a Magnum Tires poderia melhorar?",
             ].map((label, i) => (
               <div className="answer" key={label}>
                 <span>
                   {i + 1}. {label}
                 </span>
                 <p>{detail.answers[i] || "Aguardando resposta"}</p>
+                {i < 2 &&
+                  detail.otherDetails?.[i === 0 ? "main" : "additional"] && (
+                    <p>
+                      Detalhe informado:{" "}
+                      {detail.otherDetails[i === 0 ? "main" : "additional"]}
+                    </p>
+                  )}
                 {i < 2 && (
                   <small>
-                    Classificação:{" "}
+                    Classificação automática:{" "}
                     {(i === 0 ? detail.main : detail.additional) ||
                       "Sem classificação"}
                     {i === 1 && /^n[ãa]o$/i.test(detail.answers[i] || "")
@@ -1219,52 +1605,6 @@ function App() {
                 )}
               </div>
             ))}
-            {detail.answers.length > 0 && (
-              <form
-                className="review-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void act(async () => {
-                    await api("/surveys/" + detail.id + "/review", {
-                      main: f.get("main"),
-                      additional: f.get("additional") || null,
-                    });
-                    setDetail(await api("/surveys/" + detail.id));
-                    await refresh();
-                    setNotice("Classificação revisada pelo RH.");
-                  });
-                }}
-              >
-                <h3>Revisão do RH</h3>
-                <label>
-                  Motivo principal
-                  <select name="main" defaultValue={detail.main || ""} required>
-                    <option value="" disabled>
-                      Selecione com base na resposta
-                    </option>
-                    {categories.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Motivo adicional
-                  <select
-                    name="additional"
-                    defaultValue={detail.additional || ""}
-                  >
-                    <option value="">Nenhum / sem classificação</option>
-                    {categories.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-                <button disabled={busy} className="outline">
-                  Salvar revisão
-                </button>
-              </form>
-            )}
             {detail.messages
               .filter((m: any) => m.direction === "out" && m.status !== "sent")
               .map((m: any) => (
@@ -1276,6 +1616,7 @@ function App() {
                       : "pendente de envio"}
                   </h3>
                   <p className="pre">{m.text}</p>
+                  {m.failureReason && <p role="alert">{m.failureReason}</p>}
                   <small>
                     Confira a conversa no WhatsApp antes de agir. Não há reenvio
                     automático.
@@ -1314,12 +1655,23 @@ function App() {
                         )
                           return;
                         void act(async () => {
-                          await api("/messages/" + m.id + "/resolve", {
-                            action: "retry",
-                            confirmedUncertain: true,
-                          });
+                          const result = await api(
+                            "/messages/" + m.id + "/resolve",
+                            {
+                              action: "retry",
+                              confirmedUncertain: true,
+                            },
+                          );
                           setDetail(await api("/surveys/" + detail.id));
                           await refresh();
+                          if (result.status !== "sent")
+                            throw Error(
+                              result.failureReason ||
+                                "O WhatsApp não confirmou o reenvio. Confira a conversa antes de tentar novamente.",
+                            );
+                          setNotice(
+                            "Mensagem reenviada com confirmação do WhatsApp.",
+                          );
                         });
                       }}
                     >
@@ -1428,4 +1780,3 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
-

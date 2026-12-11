@@ -1,3 +1,5 @@
+import { whatsappOfflineMessage } from "./invitation-guards.js";
+import { surveyContent, contentReasons } from "./survey-content.js";
 import {
   questionInteraction,
   isChoiceId,
@@ -5,19 +7,31 @@ import {
 } from "./interactive.js";
 import { Database } from "./storage.js";
 import {
+  buildQuestions,
+  defaultQuestionPrompts,
   active,
   contactKey,
   now,
   uid,
   phone,
-  questions,
+  surveyQuestions,
+  surveyOpening,
   type State,
   type Survey,
   type Event,
 } from "./domain.js";
 import { type Interpreter } from "./ai.js";
+import { separationTypes } from "./separation-options.js";
 export class NotSentError extends Error {}
+export class MissingSeparationTypeError extends Error {
+  constructor() {
+    super(
+      "Informe o tipo de desligamento nos detalhes da pesquisa antes de continuar.",
+    );
+  }
+}
 export interface Transport {
+  formatText?(text: string, interaction?: Interaction): string;
   send(to: string, text: string, interaction?: Interaction): Promise<string>;
   ready(): boolean;
 }
@@ -27,44 +41,172 @@ export class SurveyService {
     private transport: Transport,
     private ai: Interpreter,
   ) {}
-  private out(s: State, survey: Survey, text: string, kind: Event["kind"]) {
+  preview(
+    opening: string,
+    prompts = defaultQuestionPrompts,
+    content = surveyContent(),
+  ) {
+    const questions = buildQuestions(prompts).map((question, index) => {
+      const interaction = questionInteraction(
+        uid(),
+        index,
+        undefined,
+        2,
+        content.improvementOptions,
+        contentReasons(content, index, 2),
+      );
+      const text =
+        index === 0
+          ? `${opening.replaceAll("[Nome]", "Pessoa de exemplo")}\n\n${question}`
+          : question;
+      return {
+        text: this.transport.formatText?.(text, interaction) ?? text,
+        choices: interaction.choices.map(({ label }) => label),
+      };
+    });
+    const auxiliary = [
+      ["Encerramento", content.closing],
+      ["Detalhamento de outro motivo", content.otherDetail],
+      ["Orientação para escrever sugestão", content.suggestionDetail],
+      ["Desistência", content.cancelled],
+      ["Pedido de atendimento humano", content.humanClosing],
+      ["Introdução do lembrete manual", content.reminder],
+      ["Motivo repetido", content.repeatedReason],
+    ].map(([title, template], index) => {
+      const text = template.replaceAll("[Nome]", "Pessoa de exemplo");
+      const interaction =
+        index === 1 || index === 2 ? questionInteraction(uid(), 2) : undefined;
+      if (interaction) {
+        interaction.choices = interaction.choices.filter(
+          (c) => c.value === "pular",
+        );
+        interaction.buttonText = "Pular";
+      }
+      return {
+        title,
+        text: this.transport.formatText?.(text, interaction) ?? text,
+        choices: interaction?.choices.map((c) => c.label) ?? [],
+      };
+    });
+    return [...questions, ...auxiliary];
+  }
+  private out(
+    s: State,
+    survey: Survey,
+    text: string,
+    kind: Event["kind"],
+    skipOnly = false,
+  ) {
     const e: Event = {
       id: uid(),
       surveyId: survey.id,
       direction: "out",
-      text,
+      text: text.replaceAll("[Nome]", survey.name),
       status: "pending",
       createdAt: now(),
       kind,
     };
-    if (kind === "opening" || kind === "question")
-      e.interaction = questionInteraction(e.id, survey.question);
+    if (kind === "opening" || kind === "question" || kind === "reminder")
+      e.interaction = questionInteraction(
+        e.id,
+        survey.question,
+        survey.main,
+        survey.questionnaireVersion ?? 1,
+        surveyContent(survey.surveyContent).improvementOptions,
+        contentReasons(
+          survey.surveyContent,
+          survey.question,
+          survey.questionnaireVersion,
+        ),
+      );
+    if (
+      survey.pendingOther !== undefined &&
+      (kind === "question" || kind === "reminder")
+    )
+      e.interaction = {
+        kind: "buttons",
+        question: survey.question,
+        title: "Detalhe do outro motivo",
+        buttonText: "Pular",
+        choices: [
+          { id: `escuta:${e.id}:skip`, label: "Pular", value: "pular" },
+        ],
+      };
+    if (skipOnly && e.interaction) {
+      e.interaction.choices = e.interaction.choices.filter(
+        (c) => c.value === "pular",
+      );
+      e.interaction.buttonText = "Pular";
+    }
+    e.text = this.transport.formatText?.(e.text, e.interaction) ?? e.text;
     s.messages.push(e);
     return e;
   }
   private async dispatch(s: State, e: Event, save: () => Promise<void>) {
     const survey = s.surveys.find((x) => x.id === e.surveyId)!;
+    // Older persisted questions predate interactive payloads. Recover their
+    // choices before a manual retry, retaining the event ID used by replies.
+    if (
+      !e.interaction &&
+      e.kind &&
+      ["opening", "question", "reminder"].includes(e.kind)
+    ) {
+      e.interaction = questionInteraction(
+        e.id,
+        survey.question,
+        survey.main,
+        survey.questionnaireVersion ?? 1,
+        surveyContent(survey.surveyContent).improvementOptions,
+        contentReasons(
+          survey.surveyContent,
+          survey.question,
+          survey.questionnaireVersion,
+        ),
+      );
+      if (survey.pendingOther !== undefined) {
+        e.interaction.kind = "buttons";
+        e.interaction.choices = [
+          { id: `escuta:${e.id}:skip`, label: "Pular", value: "pular" },
+        ];
+      }
+    }
     if (!this.transport.ready()) {
       e.status = "failed";
-      if (e.kind === "opening") survey.sendStatus = "falha";
+      e.failureReason = whatsappOfflineMessage;
+      if (e.kind === "opening") {
+        survey.sendStatus = "falha";
+        survey.sendError = e.failureReason;
+      }
       await save();
       return;
     }
+    // Reformat old pending messages too when interactive mode is enabled.
+    e.text = this.transport.formatText?.(e.text, e.interaction) ?? e.text;
     // Persist the uncertain boundary BEFORE calling WhatsApp. Never blindly replay it.
     e.status = "sending";
+    delete e.deliveryStatus;
+    delete e.deliveryUpdatedAt;
     await save();
     try {
       e.waId = await this.transport.send(survey.phone, e.text, e.interaction);
       e.status = "sent";
+      delete e.failureReason;
       if (e.kind === "opening") {
+        delete survey.sendError;
         survey.sendStatus = "enviada";
         survey.sentAt = now();
       }
       await save();
     } catch (error) {
       e.status = error instanceof NotSentError ? "failed" : "uncertain";
-      if (e.kind === "opening")
+      e.failureReason =
+        error instanceof NotSentError
+          ? error.message
+          : "O WhatsApp não confirmou o envio. Confira a conversa antes de reenviar.";
+      if (e.kind === "opening") {
         survey.sendStatus = error instanceof NotSentError ? "falha" : "incerto";
+        survey.sendError = e.failureReason;
+      }
       await save();
     }
   }
@@ -74,11 +216,62 @@ export class SurveyService {
     key: string,
     again = false,
     context: import("./organization.js").Organization = {},
+    invitedBy?: string,
   ) {
-    return this.createOrRestart(name, input, key, again, context);
+    return this.createOrRestart(
+      name,
+      input,
+      key,
+      again,
+      context,
+      undefined,
+      invitedBy,
+    );
   }
-  async restart(id: string, key: string) {
-    return this.createOrRestart("", "", key, true, {}, id);
+  async restart(id: string, key: string, invitedBy?: string) {
+    return this.createOrRestart("", "", key, true, {}, id, invitedBy);
+  }
+  async remind(id: string, key: string) {
+    return this.db.run(async (s, save) => {
+      const existing = s.messages.find(
+        (e) => e.kind === "reminder" && e.requestKey === key,
+      );
+      if (existing) {
+        if (existing.surveyId !== id)
+          throw Error("Identificador de lembrete já utilizado.");
+        return existing;
+      }
+      const survey = s.surveys.find((item) => item.id === id);
+      if (!survey) throw Error("Pesquisa não encontrada.");
+      if (!active(survey) || survey.sendStatus !== "enviada")
+        throw Error(
+          "O lembrete está disponível apenas para pesquisas enviadas que aguardam resposta ou estão em andamento.",
+        );
+      if (
+        s.messages.some(
+          (e) =>
+            e.surveyId === id && e.direction === "out" && e.status !== "sent",
+        )
+      )
+        throw Error(
+          "Há um envio pendente ou sem confirmação. Confira os detalhes antes de enviar um lembrete.",
+        );
+      if (!this.transport.ready()) throw Error(whatsappOfflineMessage);
+      const question =
+        survey.pendingOther !== undefined
+          ? surveyContent(survey.surveyContent).otherDetail
+          : surveyQuestions(survey)[survey.question];
+      const event = this.out(
+        s,
+        survey,
+        `${surveyContent(survey.surveyContent).reminder}\n\n${question}`,
+        "reminder",
+      );
+      event.requestKey = key;
+      await save();
+      await this.dispatch(s, event, save);
+      return event;
+    });
   }
   private async createOrRestart(
     name: string,
@@ -87,6 +280,7 @@ export class SurveyService {
     again = false,
     context: import("./organization.js").Organization = {},
     restartId?: string,
+    invitedBy?: string,
   ) {
     let p = restartId ? "" : phone(input);
     return this.db.run(async (s, save) => {
@@ -95,6 +289,8 @@ export class SurveyService {
       if (restartId) {
         const source = s.surveys.find((x) => x.id === restartId);
         if (!source) throw Error("Pesquisa não encontrada.");
+        if (!separationTypes.some((type) => type === source.separationType))
+          throw new MissingSeparationTypeError();
         name = source.name;
         p = source.phone;
         context = {
@@ -103,6 +299,7 @@ export class SurveyService {
           sector: source.sector,
           hiredAt: source.hiredAt,
           exitDate: source.exitDate,
+          separationType: source.separationType,
         };
         const contacts = new Set(
           s.surveys
@@ -115,7 +312,7 @@ export class SurveyService {
               contacts.has(e.surveyId) &&
               e.direction === "out" &&
               e.kind !== "closing" &&
-              e.status !== "sent",
+              ["pending", "sending", "uncertain"].includes(e.status),
           )
         )
           throw Error(
@@ -136,10 +333,7 @@ export class SurveyService {
         throw Error(
           "Número já pesquisado. Use a ação “Enviar novamente” no histórico.",
         );
-      if (!this.transport.ready())
-        throw Error(
-          "WhatsApp desconectado. Conecte a sessão em Configurações.",
-        );
+      if (!this.transport.ready()) throw Error(whatsappOfflineMessage);
       if (restartId)
         for (const previous of s.surveys.filter(
           (x) => contactKey(x.phone) === contactKey(p) && active(x),
@@ -149,6 +343,14 @@ export class SurveyService {
         }
       const survey: Survey = {
         ...context,
+        ...(invitedBy ? { invitedBy } : {}),
+        questionnaireVersion: 2,
+        surveyContent: surveyContent(s.surveyContent),
+        questionTexts: buildQuestions(
+          s.questionPrompts ?? defaultQuestionPrompts,
+          context.separationType,
+          s.companyQuestionPrompts,
+        ),
         id: uid(),
         name,
         phone: p,
@@ -160,14 +362,13 @@ export class SurveyService {
         main: null,
         additional: null,
         review: false,
-        human: false,
         requestKey: key,
       };
       s.surveys.push(survey);
       const e = this.out(
         s,
         survey,
-        `${s.opening.replaceAll("[Nome]", name)}\n\n${questions[0]}`,
+        `${surveyOpening(s.opening, survey.separationType, s.companyOpening).replaceAll("[Nome]", name)}\n\n${surveyQuestions(survey)[0]}`,
         "opening",
       );
       await save();
@@ -237,7 +438,9 @@ export class SurveyService {
       );
       if (
         e.selectionId &&
-        (!selected || source!.interaction!.question !== survey.question)
+        (!selected ||
+          source!.interaction!.question !== survey.question ||
+          (survey.pendingOther !== undefined && selected.value !== "pular"))
       ) {
         e.status = "processed";
         e.ignoredReason = "Opção de pergunta anterior ou inválida";
@@ -263,45 +466,70 @@ export class SurveyService {
         .replace(/[\u0300-\u036f]/g, "")
         .replace(/[.!?]+$/, "");
       let outgoing: Event;
+      if (survey.question === 2 && normalized === "responder") {
+        outgoing = this.out(
+          s,
+          survey,
+          surveyContent(survey.surveyContent).suggestionDetail,
+          "question",
+          true,
+        );
+        e.status = "processed";
+        await save();
+        await this.dispatch(s, outgoing, save);
+        continue;
+      }
+      // A persisted improvement selection is survey data, even if its label
+      // resembles a typed command. Only free text controls cancellation.
+      const control = selected && survey.question === 2 ? "" : normalized;
       if (
-        /^(humano|atendente|rh)$/.test(normalized) ||
-        /\b(atendimento humano|falar com (o |um |uma )?(rh|atendente|humano|pessoa)|conversar com (o |um |uma )?(rh|atendente|humano|pessoa))\b/.test(
-          normalized,
+        /^(humano|atendente|rh)$/.test(control) ||
+        /^(?:(?:eu )?(?:quero|gostaria de|preciso|desejo) )?(atendimento humano|falar com (o |um |uma )?(rh|atendente|humano|pessoa)|conversar com (o |um |uma )?(rh|atendente|humano|pessoa))(?:[, ]+por favor)?$/.test(
+          control,
         )
       ) {
-        survey.human = false;
         survey.status = "encerrada";
         survey.completedAt = now();
         outgoing = this.out(
           s,
           survey,
-          "A pesquisa foi encerrada. Obrigado pelo seu tempo e pela participação.",
+          surveyContent(survey.surveyContent).humanClosing,
           "closing",
         );
       } else if (
         /^(parar|pare|sair|cancelar|recuso|nao quero|nao desejo|nao tenho interesse|nao aceito)$/.test(
-          normalized,
+          control,
         ) ||
         /^(por favor[, ]+)?(nao quero|nao desejo|nao vou|prefiro nao) (participar|responder|continuar)\b/.test(
-          normalized,
+          control,
         ) ||
         /^(por favor[, ]+)?(pare de|parar de|cancelar pesquisa|encerre a pesquisa)\b/.test(
-          normalized,
+          control,
         ) ||
-        (normalized === "nao" && survey.question !== 1)
+        (control === "nao" &&
+          survey.question === 0 &&
+          survey.pendingOther === undefined)
       ) {
         survey.status = "recusada";
         survey.completedAt = now();
         outgoing = this.out(
           s,
           survey,
-          "Tudo bem, obrigado pelo seu tempo. A pesquisa foi encerrada.",
+          surveyContent(survey.surveyContent).cancelled,
           "closing",
         );
       } else {
         const q = survey.question;
-        survey.answers[q] = answer;
-        if (q < 2) {
+        const detailing = survey.pendingOther !== undefined;
+        if (detailing) {
+          if (normalized !== "pular")
+            survey.otherDetails = {
+              ...survey.otherDetails,
+              [q === 0 ? "main" : "additional"]: answer,
+            };
+          delete survey.pendingOther;
+        }
+        if (!detailing && q < 2) {
           if (
             q === 1 &&
             ["nao", "nenhum", "nenhum outro", "nao houve"].includes(normalized)
@@ -310,14 +538,56 @@ export class SurveyService {
           else {
             let c;
             try {
-              c = await this.ai.classify(answer);
+              const allowed = contentReasons(
+                survey.surveyContent,
+                q,
+                survey.questionnaireVersion,
+              );
+              if (/^[1-8]$/.test(answer.trim())) {
+                const category = allowed[Number(answer.trim()) - 1] || null;
+                c = { category, review: category === null };
+              } else c = await this.ai.classify(answer, allowed);
             } catch {
               c = { category: null, review: true };
+            }
+            if (q === 1 && c.category && c.category === survey.main) {
+              outgoing = this.out(
+                s,
+                survey,
+                surveyContent(survey.surveyContent).repeatedReason +
+                  "\n\n" +
+                  surveyQuestions(survey)[1],
+                "question",
+              );
+              e.status = "processed";
+              await save();
+              await this.dispatch(s, outgoing, save);
+              continue;
             }
             if (q === 0) survey.main = c.category;
             else survey.additional = c.category;
             survey.review ||= c.review;
           }
+        }
+        if (!detailing) survey.answers[q] = answer;
+        if (
+          !detailing &&
+          q < 2 &&
+          /^[1-8]$/.test(answer.trim()) &&
+          (q === 0 ? survey.main : survey.additional) === "Outro motivo"
+        ) {
+          survey.pendingOther = q as 0 | 1;
+          survey.status = "em andamento";
+          outgoing = this.out(
+            s,
+            survey,
+            surveyContent(survey.surveyContent).otherDetail,
+            "question",
+          );
+          e.status = "processed";
+          await save();
+          await this.dispatch(s, outgoing, save);
+          continue;
         }
         survey.question++;
         survey.status = survey.question === 3 ? "concluída" : "em andamento";
@@ -326,8 +596,8 @@ export class SurveyService {
           s,
           survey,
           survey.question === 3
-            ? `Obrigado por compartilhar sua experiência, ${survey.name}. Suas respostas ajudarão o RH a identificar oportunidades de melhoria.`
-            : questions[survey.question],
+            ? surveyContent(survey.surveyContent).closing
+            : surveyQuestions(survey)[survey.question],
           survey.question === 3 ? "closing" : "question",
         );
       }
@@ -351,6 +621,22 @@ export class SurveyService {
   async retryInbox(surveyId: string) {
     return this.db.run(async (s, save) => this.drain(s, save, surveyId));
   }
+  async delivery(waId: string, status: "delivered" | "read" | "error") {
+    return this.db.run(async (s, save) => {
+      const event = s.messages.find(
+        (m) => m.direction === "out" && m.waId === waId,
+      );
+      if (
+        !event ||
+        event.deliveryStatus === "read" ||
+        (event.deliveryStatus === "delivered" && status !== "read")
+      )
+        return;
+      event.deliveryStatus = status;
+      event.deliveryUpdatedAt = now();
+      await save();
+    });
+  }
   async resolve(
     eventId: string,
     action: "retry" | "confirm",
@@ -368,14 +654,17 @@ export class SurveyService {
         );
       if (action === "confirm") {
         e.status = "sent";
+        delete e.failureReason;
         const survey = s.surveys.find((x) => x.id === e.surveyId)!;
         if (e.kind === "opening") {
           survey.sentAt = e.createdAt;
           survey.sendStatus = "enviada";
+          delete survey.sendError;
         }
         await save();
       } else await this.dispatch(s, e, save);
       await this.drain(s, save, e.surveyId);
+      return e;
     });
   }
 }

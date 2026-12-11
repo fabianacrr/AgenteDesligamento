@@ -1,16 +1,28 @@
+import { payrollSeparationAnalysis } from "./payroll-metrics.js";
 import {
   matchesOrganization,
+  groupName,
+  sectorName,
   tenure,
   organizationMetrics,
   type DashboardFilters,
+  type Organization,
 } from "./organization.js";
-import { type Survey, categories } from "./domain.js";
-import { previousPeriod, textualThemes, themeRules } from "./analytics.js";
+import { type Survey } from "./domain.js";
+import { reportingCategories } from "./reason-options.js";
+import { separationGroups, separationGroup } from "./separation-options.js";
+import {
+  previousPeriod,
+  textualThemes,
+  themeRules,
+  reportingMonths,
+} from "./analytics.js";
 export function metrics(
   all: Survey[],
   from = "",
   to = "",
   filters: DashboardFilters = {},
+  payrollRecords?: Organization[],
 ) {
   const scoped = all.filter((s) => matchesOrganization(s, filters));
   const dateField = filters.dateField || "sentAt";
@@ -25,34 +37,32 @@ export function metrics(
   const rows = byDate(scoped, from, to),
     sent = rows.length,
     completed = rows.filter((s) => s.status === "concluída").length;
+  const doneRows = rows.filter((s) => s.status === "concluída");
+  const separationTypes = separationGroups.map((label) => {
+    const group = rows.filter(
+      (s) => separationGroup(s.separationType) === label,
+    );
+    const completed = group.filter((s) => s.status === "concluída").length;
+    return {
+      label,
+      count: group.length,
+      completed,
+      share: sent ? (group.length / sent) * 100 : 0,
+      participation: group.length ? (completed / group.length) * 100 : 0,
+    };
+  });
+  const reportCategories = reportingCategories(all);
   const answered = rows.filter((s) => !!s.answers[0]).length;
   const rank = (key: "main" | "additional") =>
-    categories
+    reportCategories
       .map((label) => ({
         label,
-        count: rows.filter((s) => s[key] === label).length,
+        count: doneRows.filter((s) => s[key] === label).length,
       }))
       .sort((a, b) => b.count - a.count);
   const main = rank("main"),
     additional = rank("additional");
-  const keys = [...new Set(rows.map((s) => s[dateField]!.slice(0, 7)))].sort();
-  // Fill gaps so a line never hides months without sends. Very long histories stay sparse.
-  if (keys.length > 1) {
-    const first = new Date(keys[0] + "-01T00:00:00Z"),
-      last = new Date(keys.at(-1)! + "-01T00:00:00Z");
-    const span =
-      (last.getUTCFullYear() - first.getUTCFullYear()) * 12 +
-      last.getUTCMonth() -
-      first.getUTCMonth();
-    if (span <= 120) {
-      keys.length = 0;
-      for (let i = 0; i <= span; i++) {
-        const month = new Date(first);
-        month.setUTCMonth(first.getUTCMonth() + i);
-        keys.push(month.toISOString().slice(0, 7));
-      }
-    }
-  }
+  const keys = reportingMonths(rows, dateField);
   const months = keys.map((month) => ({
     month,
     sent: rows.filter((s) => s[dateField]!.startsWith(month)).length,
@@ -71,57 +81,65 @@ export function metrics(
     main: s.main,
     additional: s.additional,
     answers: s.answers,
+    otherDetails: s.otherDetails,
     review: s.review,
-    human: s.human,
     region: s.region,
     unit: s.unit,
     sector: s.sector,
+    separationType: s.separationType,
     tenure: tenure(s),
     hiredAt: s.hiredAt,
     exitDate: s.exitDate,
-    themes: textualThemes(s.answers),
+    themes: textualThemes([
+      ...s.answers,
+      ...Object.values(s.otherDetails || {}),
+    ]),
     suggestionThemes: textualThemes([s.answers[2] || ""]),
   }));
-  const textualBase = records.filter((s) =>
-    s.answers.some(
+  const completedRecords = records.filter((s) => s.status === "concluída");
+  const textualBase = completedRecords.filter((s) =>
+    [...s.answers, ...Object.values(s.otherDetails || {})].some(
       (a) =>
         a.trim() &&
-        !/^[1-7]$/.test(a.trim()) &&
+        !/^[1-8]$/.test(a.trim()) &&
         !/^(não|nao|pular)$/i.test(a.trim()),
     ),
   ).length;
   const themes = themeRules
     .map((t) => ({
       label: t.label,
-      count: records.filter((r) => r.themes.includes(t.label)).length,
+      count: completedRecords.filter((r) => r.themes.includes(t.label)).length,
     }))
     .filter((t) => t.count > 0)
     .sort((a, b) => b.count - a.count);
-  const suggestionBase = records.filter(
+  const suggestionBase = completedRecords.filter(
     (s) =>
-      s.answers[2]?.trim() &&
-      !/^(nao|não|pular)$/i.test(s.answers[2].trim()),
+      s.answers[2]?.trim() && !/^(nao|não|pular)$/i.test(s.answers[2].trim()),
   ).length;
   const suggestions = themeRules
     .map((t) => ({
       label: t.label,
-      count: records.filter((r) => r.suggestionThemes.includes(t.label)).length,
+      count: completedRecords.filter((r) =>
+        r.suggestionThemes.includes(t.label),
+      ).length,
     }))
     .filter((t) => t.count > 0)
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"));
-  const mentions = categories
+    .sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"),
+    );
+  const mentions = reportCategories
     .map((label) => ({
       label,
-      count: rows.filter((s) => s.main === label || s.additional === label)
+      count: doneRows.filter((s) => s.main === label || s.additional === label)
         .length,
       main: main.find((r) => r.label === label)!.count,
       additional: additional.find((r) => r.label === label)!.count,
     }))
     .sort((a, b) => b.count - a.count);
-  const classifiedBase = rows.filter((s) => s.main || s.additional).length;
-  const mainBase = rows.filter((s) => s.main).length,
-    additionalBase = rows.filter((s) => s.additional).length;
-  const other = records.filter(
+  const classifiedBase = doneRows.filter((s) => s.main || s.additional).length;
+  const mainBase = doneRows.filter((s) => s.main).length,
+    additionalBase = doneRows.filter((s) => s.additional).length;
+  const other = completedRecords.filter(
     (s) => s.main === "Outro motivo" || s.additional === "Outro motivo",
   );
   const otherThemes = themeRules
@@ -143,15 +161,18 @@ export function metrics(
               previousRows.length) *
             100
           : 0,
-        main: categories.map((label) => ({
+        main: reportCategories.map((label) => ({
           label,
-          count: previousRows.filter((s) => s.main === label).length,
+          count: previousRows.filter(
+            (s) => s.status === "concluída" && s.main === label,
+          ).length,
         })),
-        mainBase: previousRows.filter((s) => s.main).length,
+        mainBase: previousRows.filter((s) => s.status === "concluída" && s.main)
+          .length,
       }
     : null;
-  const review = rows.filter((s) => s.review).length,
-    human = rows.filter((s) => s.human).length;
+  const review = rows.filter((s) => s.review).length;
+  const classificationBase = doneRows.filter((s) => !!s.answers[0]).length;
   const mainPending = rows.filter((s) => s.answers[0] && !s.main).length;
   const leaders = main.filter((r) => r.count > 0 && r.count === main[0].count);
   const insights: {
@@ -181,14 +202,15 @@ export function metrics(
       kind: "quality",
       title: "A escuta ainda está formando sua base",
       body: `${sent} pesquisas enviadas e ${mainBase} motivos principais classificados.`,
-      action: "Acompanhe respostas e revise as classificações pendentes.",
+      action: "Acompanhe as respostas e consulte os relatos sem classificação.",
     });
   if (review || mainPending)
     insights.push({
       kind: "quality",
-      title: "Há classificações para revisar",
+      title: "Há classificações automáticas sinalizadas",
       body: `${review} pesquisas sinalizadas e ${mainPending} respostas principais sem categoria.`,
-      action: "Revise os textos para ampliar a base dos gráficos.",
+      action:
+        "Consulte as respostas originais. A edição dos motivos pelo RH está bloqueada.",
     });
   if (other.length)
     insights.push({
@@ -199,8 +221,83 @@ export function metrics(
         "Leia os relatos; os temas exploratórios não substituem a categoria declarada.",
       category: "Outro motivo",
     });
+  const organization = organizationMetrics(rows, all, dateField, filters);
+  if (payrollRecords) {
+    for (const key of ["unit", "sector"] as const)
+      organization.options[key] = [
+        ...new Set([
+          ...organization.options[key],
+          ...payrollRecords.map((person) =>
+            key === "sector"
+              ? sectorName(person.sector)
+              : groupName(person.unit),
+          ),
+        ]),
+      ].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }
+  const separationBySector = organization.sectors
+    .map((sector) => {
+      const members = rows.filter((s) => sectorName(s.sector) === sector.label);
+      return {
+        label: sector.label,
+        count: members.length,
+        share: sent ? (members.length / sent) * 100 : 0,
+        types: separationGroups.map((label) => {
+          const count = members.filter(
+            (s) => separationGroup(s.separationType) === label,
+          ).length;
+          return {
+            label,
+            count,
+            share: members.length ? (count / members.length) * 100 : 0,
+          };
+        }),
+      };
+    })
+    .sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"),
+    );
+  const separationBase = separationTypes
+    .filter((type) => type.label !== "Não informado")
+    .reduce((total, type) => total + type.count, 0);
+  const separationAnalysis = {
+    source: "surveys" as "surveys" | "payroll",
+    base: separationBase,
+    pending: sent - separationBase,
+    types: separationTypes
+      .filter((type) => type.label !== "Não informado")
+      .map((type) => ({
+        ...type,
+        share: separationBase ? (type.count / separationBase) * 100 : 0,
+      })),
+    sectors: separationBySector
+      .map((sector) => {
+        const types = sector.types.filter(
+          (type) => type.label !== "Não informado",
+        );
+        const count = types.reduce((total, type) => total + type.count, 0);
+        return {
+          label: sector.label,
+          count,
+          share: separationBase ? (count / separationBase) * 100 : 0,
+          types: types.map((type) => ({
+            ...type,
+            share: count ? (type.count / count) * 100 : 0,
+          })),
+        };
+      })
+      .sort(
+        (a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"),
+      ),
+  };
   return {
-    organization: organizationMetrics(rows, all, dateField),
+    separationAnalysis:
+      payrollRecords === undefined
+        ? separationAnalysis
+        : payrollSeparationAnalysis(payrollRecords, from, to, filters),
+    separationTypes,
+    separationBySector,
+    organization,
     filters: { ...filters, dateField },
     missingExitDate: scoped.filter((s) => s.sentAt && !s.exitDate).length,
     sent,
@@ -220,7 +317,7 @@ export function metrics(
     mainBase,
     additionalBase,
     months,
-    comments: records
+    comments: completedRecords
       .filter(
         (s) => s.answers[2] && s.answers[2].trim().toLowerCase() !== "pular",
       )
@@ -231,10 +328,12 @@ export function metrics(
         review: s.review,
       })),
     review,
-    human,
     answered,
     mainPending,
-    classificationCoverage: answered ? (mainBase / answered) * 100 : 0,
+    classificationBase,
+    classificationCoverage: classificationBase
+      ? (mainBase / classificationBase) * 100
+      : 0,
     mentions,
     classifiedBase,
     themes,
@@ -265,6 +364,7 @@ export function metrics(
 }
 export type DashboardData = ReturnType<typeof metrics>;
 export type DashboardSnapshot = DashboardData & {
+  executiveSummary?: import("./dashboard-summary.js").ExecutiveSummary;
   source?: "sample" | "project";
   updatedAt: string;
   stale: boolean;

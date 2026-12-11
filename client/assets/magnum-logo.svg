@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-label="Magnum Tires logo">
-  <rect width="1200" height="220" fill="#000000"/>
-  <g transform="skewX(-12)" fill="#ffffff">
-    <text x="30" y="150" font-family="Arial Black, Impact, sans-serif" font-size="170" font-weight="900" letter-spacing="-10">MAGNUM</text>
-    <text x="620" y="150" font-family="Arial Black, Impact, sans-serif" font-size="104" font-weight="900" letter-spacing="-2">TIRES</text>
-  </g>
-</svg>

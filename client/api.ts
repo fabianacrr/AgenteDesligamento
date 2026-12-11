@@ -13,12 +13,18 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(url: string, body?: unknown, method = "POST") {
+export async function api(
+  url: string,
+  body?: unknown,
+  method = "POST",
+  signal?: AbortSignal,
+) {
   let response: Response;
   let text: string;
   try {
     response = await fetch("/api" + url, {
       credentials: "same-origin",
+      ...(signal ? { signal } : {}),
       ...(body !== undefined
         ? {
             method,
@@ -33,7 +39,7 @@ export async function api(url: string, body?: unknown, method = "POST") {
     throw new ApiError(unavailable);
   }
 
-  if (response.status === 401 && url !== "/login")
+  if (response.status === 401 && url !== "/login" && url !== "/session")
     window.dispatchEvent(new Event("session-expired"));
 
   let data: any;
@@ -43,6 +49,9 @@ export async function api(url: string, body?: unknown, method = "POST") {
     // A development proxy or reverse proxy may return an empty body or HTML.
     // Never show its raw response or a JSON parser error to the user.
   }
+
+  if (response.status === 403 && data?.code === "PASSWORD_CHANGE_REQUIRED")
+    window.dispatchEvent(new Event("password-change-required"));
 
   if (!response.ok) {
     const message =

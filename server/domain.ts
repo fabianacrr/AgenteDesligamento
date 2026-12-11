@@ -1,41 +1,57 @@
+import type { SurveyContent } from "./survey-content.js";
 import { randomUUID } from "node:crypto";
-export const categories = [
-  "Salário e benefícios",
-  "Liderança",
-  "Crescimento profissional",
-  "Jornada ou carga de trabalho",
-  "Ambiente de trabalho",
-  "Motivos pessoais",
-  "Outro motivo",
-] as const;
-export const opening =
-  "Olá, [Nome]! Sou o assistente virtual do RH da Magnum Tires.\n\nQueremos entender o que mais pesou na sua decisão de sair da empresa. Respondendo em poucas perguntas, não dura nem 1 minuto\n\nSua resposta é opcional e será acessada pelo RH autorizado.";
-export const questions = [
-  "1. Qual foi o principal motivo da sua decisão?\n\n1 — Salário e benefícios\n2 — Liderança\n3 — Falta de crescimento profissional\n4 — Jornada ou carga de trabalho\n5 — Ambiente de trabalho\n6 — Motivos pessoais\n7 — Outro motivo\n\nPode responder com o número ou escrever o motivo.",
-  "2. Algum outro motivo também contribuiu?\n\nVocê pode responder com um número da lista anterior, escrever o motivo ou responder “não”.",
-  "3. O que a empresa poderia ter feito de diferente para você permanecer?\n\nPode responder em poucas palavras ou escrever “pular”.",
-];
+import { legacyCategories } from "./reason-options.js";
+export { categories } from "./reason-options.js";
+import { opening, questions, type QuestionPrompts } from "./questionnaire.js";
+export {
+  opening,
+  questions,
+  defaultQuestionPrompts,
+  companyQuestionPrompts,
+  buildQuestions,
+  surveyOpening,
+  type QuestionPrompts,
+} from "./questionnaire.js";
+export function surveyQuestions(survey: {
+  questionnaireVersion?: number;
+  questionTexts?: QuestionPrompts;
+}) {
+  if (survey.questionTexts) return survey.questionTexts;
+  if (survey.questionnaireVersion === 2) return questions;
+  const legacyFirst =
+    questions[0].split("\n\n")[0] +
+    "\n\n" +
+    legacyCategories
+      .map(
+        (label, index) =>
+          `${index + 1} — ${label === "Crescimento profissional" ? "Falta de crescimento profissional" : label}`,
+      )
+      .join("\n") +
+    "\n\nPode responder com o número ou escrever o motivo.";
+  return [legacyFirst, ...questions.slice(1)];
+}
 export type Survey = import("./organization.js").Organization & {
+  invitedBy?: string;
+  questionnaireVersion?: 2;
+  surveyContent?: SurveyContent;
+  questionTexts?: QuestionPrompts;
   id: string;
   name: string;
   phone: string;
   createdAt: string;
   sentAt?: string;
   completedAt?: string;
+  sendError?: string;
   sendStatus: "pendente" | "enviada" | "incerto" | "falha";
   status:
-    | "aguardando"
-    | "em andamento"
-    | "concluída"
-    | "recusada"
-    | "encerrada"
-    | "atendimento humano";
+    "aguardando" | "em andamento" | "concluída" | "recusada" | "encerrada";
   question: number;
   answers: string[];
+  otherDetails?: { main?: string; additional?: string };
+  pendingOther?: 0 | 1;
   main: string | null;
   additional: string | null;
   review: boolean;
-  human: boolean;
   requestKey: string;
 };
 export type Event = {
@@ -46,12 +62,24 @@ export type Event = {
   status: "pending" | "sending" | "sent" | "processed" | "uncertain" | "failed";
   createdAt: string;
   waId?: string;
-  kind?: "opening" | "question" | "closing";
+  kind?: "opening" | "question" | "closing" | "reminder";
+  requestKey?: string;
   interaction?: import("./interactive.js").Interaction;
   selectionId?: string;
   ignoredReason?: string;
+  failureReason?: string;
+  deliveryStatus?: "delivered" | "read" | "error";
+  deliveryUpdatedAt?: string;
 };
-export type State = { surveys: Survey[]; messages: Event[]; opening: string };
+export type State = {
+  surveys: Survey[];
+  messages: Event[];
+  opening: string;
+  questionPrompts?: QuestionPrompts;
+  companyOpening?: string;
+  companyQuestionPrompts?: QuestionPrompts;
+  surveyContent?: SurveyContent;
+};
 export const emptyState = (): State => ({ surveys: [], messages: [], opening });
 export const now = () => new Date().toISOString();
 export const uid = () => randomUUID();

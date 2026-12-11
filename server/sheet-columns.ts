@@ -18,12 +18,15 @@ export const surveyHeaders = [
   "Motivo principal classificado",
   "Motivo adicional classificado",
   "Revisão pendente",
-  "Pedido de atendimento humano",
+  "Campo legado desativado",
   "Região",
   "Unidade",
   "Setor",
   "Admissão",
   "Desligamento",
+  "Outro motivo — detalhe principal",
+  "Outro motivo — detalhe adicional",
+  "Tipo de desligamento",
 ];
 export const messageHeaders = [
   "id",
@@ -38,7 +41,7 @@ export const messageHeaders = [
   "ID no WhatsApp",
   "Tipo de mensagem",
 ];
-export const surveyColumnEnd = "V";
+export const surveyColumnEnd = "Y";
 export const messageColumnEnd = "K";
 export function surveyCells(s: Survey): string[] {
   return [
@@ -58,12 +61,15 @@ export function surveyCells(s: Survey): string[] {
     s.main || "",
     s.additional || "",
     s.review ? "Sim" : "Não",
-    s.human ? "Sim" : "Não",
+    "", // Preserve column positions used by existing spreadsheets.
     s.region || "",
     s.unit || "",
     s.sector || "",
     s.hiredAt || "",
     s.exitDate || "",
+    s.otherDetails?.main || "",
+    s.otherDetails?.additional || "",
+    s.separationType || "",
   ];
 }
 const stateLabels: Record<Event["status"], string> = {
@@ -95,8 +101,10 @@ export function messageCells(e: Event, state: State): string[] {
       ? "Resposta da pessoa"
       : e.kind === "opening"
         ? "Apresentação + pergunta 1"
-        : e.kind === "closing"
-          ? "Encerramento"
-          : "Pergunta",
+        : e.kind === "reminder"
+          ? "Lembrete"
+          : e.kind === "closing"
+            ? "Encerramento"
+            : "Pergunta",
   ];
 }

@@ -1,3 +1,4 @@
+import { reportingLanguage } from "../../server/reporting-language";
 import type { DashboardSnapshot } from "../../server/metrics";
 export type ReportContext = {
   from: string;
@@ -19,12 +20,17 @@ export function csvReport(d: DashboardSnapshot, c: ReportContext) {
         ? "Data do desligamento"
         : "Data do envio",
     ],
-    ["Região", d.filters.region || "Todas"],
     ["Unidade", d.filters.unit || "Todas"],
     ["Setor", d.filters.sector || "Todos"],
+    ["Tipo de desligamento", d.filters.separationType || "Todos"],
+    ["Interpretação", reportingLanguage(d.filters.separationType).contextNote],
     ["Última atualização", d.updatedAt],
     ["Dados desatualizados", d.stale ? "Sim" : "Não"],
     [],
+    [
+      "Regra dos resultados",
+      "Motivos, temas e sugestões consideram somente pesquisas concluídas; participação considera todos os convites enviados.",
+    ],
     ["Indicador", "Valor", "Base"],
     ["Pesquisas enviadas", d.sent, d.sent],
     ["Concluídas", d.completed, d.sent],
@@ -43,11 +49,69 @@ export function csvReport(d: DashboardSnapshot, c: ReportContext) {
       : []),
 
     [],
-    ["Motivo principal", "Quantidade", "Base classificada"],
+    ...(d.separationAnalysis.source === "payroll"
+      ? [
+          ["Base dos tipos de desligamento", "Folha · data do desligamento"],
+          ["Base de tipos preenchidos", d.separationAnalysis.base],
+          ["Registros sem tipo preenchido", d.separationAnalysis.pending],
+          [
+            "Tipo de desligamento",
+            "Quantidade",
+            "% dos registros com tipo preenchido",
+          ],
+          ...d.separationAnalysis.types.map((group) => [
+            group.label,
+            group.count,
+            group.share,
+          ]),
+        ]
+      : [
+          ["Base de tipos preenchidos", d.separationAnalysis.base],
+          ["Registros antigos pendentes", d.separationAnalysis.pending],
+          [
+            "Tipo de desligamento",
+            "Pesquisas enviadas",
+            "Concluídas",
+            "% dos registros com tipo preenchido",
+            "Participação (%)",
+          ],
+          ...d.separationAnalysis.types.map((group) => [
+            group.label,
+            group.count,
+            group.completed,
+            group.share,
+            group.participation,
+          ]),
+        ]),
+    [],
+    [
+      "Tipos de desligamento por setor",
+      "Tipo",
+      "Quantidade",
+      "Base do setor",
+      "% dentro do setor",
+      "% do setor no recorte",
+    ],
+    ...d.separationAnalysis.sectors.flatMap((sector) =>
+      sector.types.map((type) => [
+        sector.label,
+        type.label,
+        type.count,
+        sector.count,
+        type.share,
+        sector.share,
+      ]),
+    ),
+    [],
+    [
+      reportingLanguage(d.filters.separationType).mainLabel,
+      "Quantidade",
+      "Base classificada",
+    ],
     ...d.main.map((r) => [r.label, r.count, d.mainBase]),
     [],
-    ["Região", "Enviadas", "Concluídas", "Participação (%)"],
-    ...d.organization.regions.map((r) => [
+    ["Unidade", "Enviadas", "Concluídas", "Participação (%)"],
+    ...d.organization.units.map((r) => [
       r.label,
       r.sent,
       r.completed,
@@ -58,7 +122,7 @@ export function csvReport(d: DashboardSnapshot, c: ReportContext) {
       "Setor",
       "Concluídas",
       "Base classificada",
-      "Principal motivo",
+      reportingLanguage(d.filters.separationType).mainLabel,
       "Quantidade",
     ],
     ...d.organization.sectors.map((r) => [
@@ -69,7 +133,11 @@ export function csvReport(d: DashboardSnapshot, c: ReportContext) {
       r.top?.count || 0,
     ]),
     [],
-    ["Motivo adicional", "Quantidade", "Base classificada"],
+    [
+      reportingLanguage(d.filters.separationType).additionalLabel,
+      "Quantidade",
+      "Base classificada",
+    ],
     ...d.additional.map((r) => [r.label, r.count, d.additionalBase]),
     [],
     [
@@ -109,6 +177,28 @@ export function csvReport(d: DashboardSnapshot, c: ReportContext) {
       "Exportação agregada sem nomes, telefones ou respostas originais.",
     ],
   ];
+  if (d.executiveSummary?.status === "ready") {
+    const summary = d.executiveSummary;
+    rows.push(
+      [],
+      ["Resumo inteligente — interpretação dos relatos"],
+      ["Pesquisas analisadas", summary.analyzedBase],
+      ["Gerado em", summary.generatedAt || ""],
+      ["Amostra limitada", summary.limited ? "Sim" : "Não"],
+      ["Tipo", "Destaque", "Interpretação", "Relatos de apoio"],
+    );
+    for (const finding of summary.findings || [])
+      rows.push([
+        finding.kind === "sugestao" ? "Sugestão" : "Relato",
+        finding.title,
+        finding.description,
+        finding.support,
+      ]);
+    rows.push([
+      "Método",
+      "Resumo por IA com evidências; contagens de apoio calculadas pelo sistema. Leitura exploratória, sem substituir as respostas originais.",
+    ]);
+  }
   return (
     "\ufeff" +
     rows
@@ -197,6 +287,17 @@ export async function createPresentation(
       color: "6B7280",
     });
     slide.addText(
+      `Tipo de desligamento: ${d.filters.separationType || "Todos"}`,
+      {
+        x: 0.55,
+        y: 6.76,
+        w: 11.7,
+        h: 0.2,
+        fontSize: 8,
+        color: "687180",
+      },
+    );
+    slide.addText(
       `${mode}  •  ${periodLabel(c)}  •  Atualização: ${d.updatedAt}${d.stale ? " • CACHE DESATUALIZADO" : ""}`,
       { x: 0.55, y: 7.02, w: 11.7, h: 0.25, fontSize: 8, color: "687180" },
     );
@@ -212,7 +313,7 @@ export async function createPresentation(
   };
   const first = add(
     "O que a escuta está mostrando",
-    `Base: ${d.sent} pesquisas enviadas • ${d.mainBase} motivos principais classificados • Confidencial — RH autorizado`,
+    `Base: ${d.sent} pesquisas enviadas • ${d.mainBase} temas principais classificados • Confidencial — RH autorizado`,
   );
   [
     ["Enviadas", String(d.sent)],
@@ -279,12 +380,16 @@ export async function createPresentation(
     showMarker: false,
   };
   for (const [title, rank, base] of [
-    ["Motivos principais", d.main, d.mainBase],
-    ["Motivos adicionais", d.additional, d.additionalBase],
+    [reportingLanguage(d.filters.separationType).mainTitle, d.main, d.mainBase],
+    [
+      reportingLanguage(d.filters.separationType).additionalTitle,
+      d.additional,
+      d.additionalBase,
+    ],
   ] as const) {
     const slide = add(
       title,
-      `Base: ${base} respostas classificadas • ${d.sent} pesquisas enviadas • Quantidades por categoria`,
+      `Base: ${base} pesquisas concluídas e classificadas • ${d.sent} pesquisas enviadas • Quantidades por categoria`,
     );
     if (base)
       slide.addChart(
@@ -421,12 +526,12 @@ export async function createPresentation(
     },
   );
   for (const [title, groups] of [
-    ["Participação por região", d.organization.regions],
+    ["Participação por unidade", d.organization.units],
     ["Pesquisas concluídas por setor", d.organization.sectors],
   ] as const) {
     const slide = add(
       title,
-      `Base: ${d.completed} concluídas · Região: ${d.filters.region || "Todas"} · Unidade: ${d.filters.unit || "Todas"} · Setor: ${d.filters.sector || "Todos"}`,
+      `Base: ${d.completed} concluídas · Unidade: ${d.filters.unit || "Todas"} · Setor: ${d.filters.sector || "Todos"}`,
     );
     if (groups.length)
       slide.addChart(
@@ -449,6 +554,122 @@ export async function createPresentation(
         fontSize: 20,
         color: "687180",
       });
+  }
+  const types = add(
+    "Tipos de desligamento",
+    `Base: ${d.separationAnalysis.base} registros com tipo preenchido · ${d.separationAnalysis.pending} sem tipo preenchido · ${d.separationAnalysis.source === "payroll" ? "Base da folha · data do desligamento" : "Tipo informado pelo RH"}`,
+  );
+  if (d.separationAnalysis.base && d.separationAnalysis.types.length) {
+    types.addChart(
+      p.ChartType.bar,
+      [
+        {
+          name: "Pesquisas enviadas",
+          labels: d.separationAnalysis.types.map((group) => group.label),
+          values: d.separationAnalysis.types.map((group) => group.count),
+        },
+      ],
+      {
+        ...chartOptions,
+        barDir: "bar",
+        chartColors: ["ED001B", "343D49"],
+        showLegend: false,
+      },
+    );
+  } else
+    types.addText("Sem pesquisas enviadas para este recorte.", {
+      x: 0.7,
+      y: 3,
+      w: 11,
+      h: 1,
+      fontSize: 20,
+      color: "687180",
+    });
+  const sectorRows = d.separationAnalysis.sectors
+    .filter((s) => s.count > 0)
+    .slice(0, 10);
+  const sectors = add(
+    "Tipos de desligamento por setor",
+    `Quantidade por tipo · até 10 setores com mais registros · Base: ${d.separationAnalysis.base} tipos preenchidos`,
+  );
+  if (sectorRows.length)
+    sectors.addChart(
+      p.ChartType.bar,
+      d.separationAnalysis.types.map((type) => ({
+        name: type.label,
+        labels: sectorRows.map((s) => s.label),
+        values: sectorRows.map(
+          (s) => s.types.find((t) => t.label === type.label)?.count || 0,
+        ),
+      })),
+      {
+        ...chartOptions,
+        barDir: "bar",
+        barGrouping: "stacked",
+        chartColors: ["ED001B", "343D49"],
+        showLegend: true,
+        legendPos: "b",
+        legendFontSize: 10,
+      },
+    );
+  else
+    sectors.addText("Sem pesquisas enviadas para este recorte.", {
+      x: 0.7,
+      y: 3,
+      w: 11,
+      h: 1,
+      fontSize: 20,
+      color: "687180",
+    });
+  if (d.executiveSummary?.status === "ready") {
+    const summary = d.executiveSummary;
+    for (
+      let offset = 0;
+      offset < (summary.findings?.length || 0);
+      offset += 2
+    ) {
+      const slide = add(
+        "O que os relatos mostram",
+        `${summary.analyzedBase} pesquisas analisadas · Interpretação por IA com evidências${summary.limited ? " · Amostra limitada" : ""}`,
+      );
+      summary.findings!.slice(offset, offset + 2).forEach((finding, index) => {
+        const y = 2.15 + index * 2.05;
+        slide.addText(finding.title, {
+          x: 0.7,
+          y,
+          w: 11.7,
+          h: 0.45,
+          fontSize: 19,
+          bold: true,
+          color: "A9001B",
+          fit: "shrink",
+        });
+        slide.addText(finding.description, {
+          x: 0.7,
+          y: y + 0.52,
+          w: 11.7,
+          h: 1.05,
+          fontSize: 14,
+          color: "3D4552",
+          fit: "shrink",
+        });
+        slide.addText(
+          `${finding.support} relatos de apoio · ${finding.kind === "sugestao" ? "Sugestão de melhoria" : "Assunto dos relatos"}`,
+          {
+            x: 0.7,
+            y: y + 1.6,
+            w: 11.7,
+            h: 0.2,
+            fontSize: 10,
+            color: "687180",
+          },
+        );
+      });
+      slide.addText(
+        "Leitura exploratória; consultar os relatos antes de definir ações.",
+        { x: 0.7, y: 6.45, w: 11.7, h: 0.2, fontSize: 10, color: "687180" },
+      );
+    }
   }
   return p;
 }

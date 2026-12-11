@@ -3,7 +3,7 @@ test("dashboard mostra somente dados do projeto e não oferece base fictícia", 
   page,
 }, info) => {
   await page.goto("/");
-  await page.getByLabel("Usuário", { exact: true }).fill("rh");
+  await page.getByLabel("E-mail ou usuário", { exact: true }).fill("rh");
   await page.getByLabel("Senha", { exact: true }).fill("teste-browser-123");
   await page.getByRole("button", { name: "Entrar no painel" }).click();
   await expect(

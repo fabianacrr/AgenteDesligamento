@@ -172,6 +172,19 @@ export class SheetsStorage implements Storage {
       messages: m
         .filter((r) => r[0] && r[1] && r[0] !== "id")
         .map((r) => JSON.parse(r[1])),
+      companyOpening:
+        c.find((r) => r[0] === "companyOpening")?.[1] || undefined,
+      companyQuestionPrompts: c.find(
+        (r) => r[0] === "companyQuestionPrompts",
+      )?.[1]
+        ? JSON.parse(c.find((r) => r[0] === "companyQuestionPrompts")![1])
+        : undefined,
+      questionPrompts: c.find((r) => r[0] === "questionPrompts")?.[1]
+        ? JSON.parse(c.find((r) => r[0] === "questionPrompts")![1])
+        : undefined,
+      surveyContent: c.find((r) => r[0] === "surveyContent")?.[1]
+        ? JSON.parse(c.find((r) => r[0] === "surveyContent")![1])
+        : undefined,
       opening: c.find((r) => r[0] === "opening")?.[1] || emptyState().opening,
     } as State;
   }
@@ -217,11 +230,34 @@ export class SheetsStorage implements Storage {
         });
       }
     }
-    const configRow = rows[2].findIndex((r) => r[0] === "opening");
-    data.push({
-      range: `Configuracoes!A${configRow < 0 ? rows[2].length + 1 : configRow + 1}:B${configRow < 0 ? rows[2].length + 1 : configRow + 1}`,
-      values: [["opening", state.opening]],
-    });
+    let nextConfigRow = rows[2].length + 1;
+    for (const [key, value] of [
+      ["opening", state.opening],
+      ...(state.companyOpening
+        ? [["companyOpening", state.companyOpening]]
+        : []),
+      ...(state.companyQuestionPrompts
+        ? [
+            [
+              "companyQuestionPrompts",
+              JSON.stringify(state.companyQuestionPrompts),
+            ],
+          ]
+        : []),
+      ...(state.surveyContent
+        ? [["surveyContent", JSON.stringify(state.surveyContent)]]
+        : []),
+      ...(state.questionPrompts
+        ? [["questionPrompts", JSON.stringify(state.questionPrompts)]]
+        : []),
+    ]) {
+      const index = rows[2].findIndex((r) => r[0] === key);
+      const row = index < 0 ? nextConfigRow++ : index + 1;
+      data.push({
+        range: `Configuracoes!A${row}:B${row}`,
+        values: [[key, value]],
+      });
+    }
     // RAW prevents spreadsheet formula injection in user input.
     await this.request("/values:batchUpdate", {
       valueInputOption: "RAW",

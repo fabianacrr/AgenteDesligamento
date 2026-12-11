@@ -5,12 +5,12 @@ export const biSurveys: Survey[] = Array.from({ length: 28 }, (_, i) => {
     i < 10
       ? categories[0]
       : i < 15
-        ? categories[1]
+        ? categories[2]
         : i < 19
-          ? categories[2]
+          ? categories[3]
           : i < 23
-            ? categories[6]
-            : categories[3];
+            ? categories[7]
+            : categories[4];
   const answers =
     i < 23
       ? [
@@ -44,14 +44,13 @@ export const biSurveys: Survey[] = Array.from({ length: 28 }, (_, i) => {
           : i === 24
             ? "recusada"
             : i === 25
-              ? "atendimento humano"
+              ? "encerrada"
               : "aguardando",
     question: answers.length,
     answers,
     main: answers.length === 3 ? main : null,
-    additional: answers.length === 3 && i % 3 === 0 ? categories[1] : null,
+    additional: answers.length === 3 && i % 3 === 0 ? categories[2] : null,
     review: i === 23,
-    human: i === 25,
     requestKey: "test-key-" + i,
   };
 });

@@ -77,35 +77,52 @@ test("Sheets grava conversa completa por mensagem e pesquisa por resposta, retom
     "Pessoa Fictícia",
     "81999998888",
     crypto.randomUUID(),
+    false,
+    { separationType: "Pedido de demissão" },
   );
   assert.equal(api.grid.Pesquisas.length, 2);
+  assert.equal(api.grid.Pesquisas[0][24], "Tipo de desligamento");
+  assert.equal(api.grid.Pesquisas[1][24], "Pedido de demissão");
   assert.equal(api.grid.Mensagens.length, 2);
   assert.equal(api.grid.Mensagens[1][5], "Bot");
   assert.match(api.grid.Mensagens[1][7], /Olá, Pessoa Fictícia/);
   assert.match(api.grid.Mensagens[1][7], /1\. Qual/);
-  await service.receive("in-1", "5581999998888", "7");
+  await service.receive("in-1", "5581999998888", "8");
   let state = await storage.read();
-  assert.deepEqual(state.surveys[0].answers, ["7"]);
-  assert.equal(api.grid.Pesquisas[1][10], "7");
+  assert.deepEqual(state.surveys[0].answers, ["8"]);
+  assert.equal(api.grid.Pesquisas[1][10], "8");
   assert.equal(api.grid.Mensagens[2][5], "Pessoa");
-  assert.equal(api.grid.Mensagens[2][7], "7");
+  assert.equal(api.grid.Mensagens[2][7], "8");
   assert.equal(api.grid.Mensagens[3][5], "Bot");
-  assert.match(api.grid.Mensagens[3][7], /2\. Algum/);
+  assert.match(api.grid.Mensagens[3][7], /Qual foi esse outro motivo/);
   service = new SurveyService(new Database(api.storage()), wa, new AI(false));
   await service.recover();
   assert.equal(sent.length, 2);
+  assert.equal((await storage.read()).surveys[0].pendingOther, 0);
+  assert.equal(
+    (await storage.read()).surveys[0].separationType,
+    "Pedido de demissão",
+  );
+  await service.receive(
+    "in-detail",
+    "5581999998888",
+    "Mudança para outra cidade",
+  );
+  assert.equal(api.grid.Pesquisas[1][22], "Mudança para outra cidade");
+  assert.equal(api.grid.Pesquisas[1][10], "8");
+  assert.match(api.grid.Mensagens[5][7], /2\. Além/);
   await service.receive("in-2", "5581999998888", "não");
   await service.receive("in-3", "5581999998888", "=Teste de resposta original");
   await service.receive("in-3", "5581999998888", "=Teste de resposta original");
   state = await storage.read();
   assert.equal(state.surveys[0].status, "concluída");
-  assert.equal(state.messages.length, 7);
-  assert.equal(api.grid.Mensagens.length, 8);
+  assert.equal(state.messages.length, 9);
+  assert.equal(api.grid.Mensagens.length, 10);
   assert.equal(api.grid.Pesquisas[1][12], "=Teste de resposta original");
   assert.equal(api.grid.Pesquisas[1][9], "Encerrada");
   assert.equal(api.grid.Pesquisas[1][13], "Outro motivo");
   assert.equal(state.surveys[0].id, survey.id);
-  assert.match(api.grid.Mensagens[7][7], /Obrigado por compartilhar/);
+  assert.match(api.grid.Mensagens[9][7], /Obrigado por compartilhar/);
   assert.equal(state.messages.filter((m) => m.id === "in-3").length, 1);
 });
 test("projeções migram registros A:B sem apagar IDs, histórico ou respostas originais", async () => {
@@ -123,7 +140,6 @@ test("projeções migram registros A:B sem apagar IDs, histórico ou respostas o
     main: null,
     additional: null,
     review: false,
-    human: false,
     requestKey: "legacy-key",
   });
   api.grid.Pesquisas = [
@@ -165,5 +181,66 @@ test("abas incompatíveis não são sobrescritas e erro de credencial não expõ
       e instanceof Error &&
       e.message.includes("Acesso Google não configurado") &&
       !e.message.includes("segredo-que-nao-deve-sair"),
+  );
+});
+
+test("configuração editável e versão da pesquisa persistem no Sheets", async () => {
+  const { surveyContent } = await import("../server/survey-content.js");
+  const api = new FakeSheets();
+  const storage = api.storage();
+  await storage.init();
+  const state = emptyState();
+  state.surveyContent = {
+    ...surveyContent(),
+    closing: "Obrigada por colaborar, [Nome]!",
+    improvementOptions: ["Mais treinamento"],
+  };
+  await storage.write(state);
+  const restored = await api.storage().read();
+  assert.deepEqual(restored.surveyContent, state.surveyContent);
+  const service = new SurveyService(
+    new Database(api.storage()),
+    { ready: () => true, send: async () => "simulado" },
+    new AI(false),
+  );
+  const survey = await service.create(
+    "Pessoa Teste",
+    "81999998888",
+    crypto.randomUUID(),
+    false,
+    { separationType: "Pedido de demissão" },
+  );
+  const reloaded = await api.storage().read();
+  assert.deepEqual(
+    reloaded.surveys.find((s) => s.id === survey.id)!.surveyContent,
+    state.surveyContent,
+  );
+});
+
+test("Sheets preserva apresentações e perguntas independentes dos dois roteiros", async () => {
+  const api = new FakeSheets();
+  const storage = api.storage();
+  await storage.init();
+  const state = emptyState();
+  state.companyOpening =
+    "Olá, [Nome]! Queremos ouvir sua experiência na empresa.";
+  state.companyQuestionPrompts = [
+    "Qual aspecto mais precisava melhorar?",
+    "Que outro aspecto precisava melhorar?",
+    "Qual sugestão você gostaria de dar?",
+  ];
+  state.questionPrompts = [
+    "O que mais pesou na sua decisão?",
+    "Que outro motivo pesou na decisão?",
+    "Que sugestão você gostaria de deixar?",
+  ];
+  await storage.write(state);
+  const restored = await api.storage().read();
+  assert.equal(restored.opening, state.opening);
+  assert.equal(restored.companyOpening, state.companyOpening);
+  assert.deepEqual(restored.questionPrompts, state.questionPrompts);
+  assert.deepEqual(
+    restored.companyQuestionPrompts,
+    state.companyQuestionPrompts,
   );
 });

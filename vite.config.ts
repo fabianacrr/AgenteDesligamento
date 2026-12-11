@@ -7,6 +7,15 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     root: "client",
     build: { outDir: "../dist/client", emptyOutDir: true },
-    server: { proxy: { "/api/": `http://127.0.0.1:${backendPort}` } },
+    server: {
+      proxy: {
+        "/api/": {
+          target: `http://127.0.0.1:${backendPort}`,
+          // Keep the browser Host so the backend can validate the actual origin,
+          // including when Vite selects another available development port.
+          changeOrigin: false,
+        },
+      },
+    },
   };
 });

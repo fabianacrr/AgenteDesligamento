@@ -2,10 +2,12 @@ import { test, expect } from "@playwright/test";
 test("RH entra, envia, recebe três respostas e consulta dashboard e configurações", async ({
   page,
 }, info) => {
+  test.setTimeout(60000);
   await page.goto("/");
-  await page.getByLabel("Usuário", { exact: true }).fill("rh");
+  await page.getByLabel("E-mail ou usuário", { exact: true }).fill("rh");
   await page.getByLabel("Senha", { exact: true }).fill("teste-browser-123");
   await page.getByRole("button", { name: "Entrar no painel" }).click();
+  await page.getByRole("tab", { name: "Cadastro manual" }).click();
   await expect(
     page.getByRole("heading", { name: "Pesquisas de saída" }),
   ).toBeVisible();
@@ -17,10 +19,18 @@ test("RH entra, envia, recebe três respostas e consulta dashboard e configuraç
   await page
     .getByRole("textbox", { name: "WhatsApp com DDD", exact: true })
     .fill(info.project.name === "desktop" ? "81999998888" : "11999997777");
-  const region = `Região ${info.project.name} ${Date.now()}`;
-  const sector = `Setor ${info.project.name} ${Date.now()}`;
-  await page.getByLabel("Região", { exact: true }).fill(region);
-  await page.getByLabel("Setor", { exact: true }).fill(sector);
+  const unit = "DIST PE";
+  const sector = "Comercial";
+  await page.getByLabel("Unidade", { exact: true }).fill(unit);
+  await page.getByLabel("Setor", { exact: true }).selectOption(sector);
+  await page
+    .getByLabel("Tipo de desligamento", { exact: true })
+    .selectOption("Pedido de demissão");
+  const prior = await (
+    await page.request.get(
+      `/api/dashboard?${new URLSearchParams({ unit, sector, fresh: "1" })}`,
+    )
+  ).json();
   await page
     .getByRole("button", { name: "Enviar convite", exact: true })
     .last()
@@ -47,19 +57,22 @@ test("RH entra, envia, recebe três respostas e consulta dashboard e configuraç
   if (info.project.name === "mobile")
     await page.getByRole("button", { name: "Abrir menu" }).click();
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-  const organizationData = await page.evaluate(async ({ region, sector }) => {
-    const response = await fetch(
-      `/api/dashboard?${new URLSearchParams({ region, sector, fresh: "1" })}`,
-    );
-    return response.json();
-  }, { region, sector });
-  expect(organizationData.sent).toBe(1);
-  expect(organizationData.organization.regions[0].label).toBe(region);
+  const organizationData = await page.evaluate(
+    async ({ unit, sector }) => {
+      const response = await fetch(
+        `/api/dashboard?${new URLSearchParams({ unit, sector, fresh: "1" })}`,
+      );
+      return response.json();
+    },
+    { unit, sector },
+  );
+  expect(organizationData.sent).toBe(prior.sent + 1);
+  expect(organizationData.organization.units[0].label).toBe(unit);
   expect(organizationData.organization.sectors[0].label).toBe(sector);
   await expect(page.getByText("Participação", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", {
-      name: "Motivos principais de saída",
+      name: "Temas principais dos relatos",
       exact: true,
     }),
   ).toBeVisible();
@@ -87,10 +100,109 @@ test("RH entra, envia, recebe três respostas e consulta dashboard e configuraç
   await expect(page.getByLabel("Mensagem inicial")).toContainText(
     "Sua resposta é opcional",
   );
+  const settingsBeforePreview = await (
+    await page.request.get("/api/settings")
+  ).json();
+  await page
+    .getByLabel(/Pergunta 1 —/)
+    .fill("Qual motivo você gostaria de destacar nesta prévia?");
+  await page.getByText("Outras mensagens do WhatsApp", { exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Mensagem de encerramento", exact: true })
+    .fill("Obrigada por contribuir, [Nome]! Sua opinião faz diferença.");
+  await page
+    .getByRole("textbox", {
+      name: "Opções da pergunta 3",
+      exact: true,
+    })
+    .fill("Oferecer treinamento\nMelhorar a comunicação");
+  await page
+    .getByRole("textbox", { name: "Opções da pergunta 1", exact: true })
+    .fill("Transporte\nEquipamentos\nOutro motivo");
+  await page
+    .getByRole("textbox", { name: "Opções da pergunta 2", exact: true })
+    .fill("Transporte\nTreinamento\nOutro motivo");
+  // The live refresh must update connection status without erasing the draft.
+  await page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/settings") &&
+      response.request().method() === "GET",
+    { timeout: 20000 },
+  );
+  await expect(
+    page.getByRole("textbox", {
+      name: "Mensagem de encerramento",
+      exact: true,
+    }),
+  ).toHaveValue("Obrigada por contribuir, [Nome]! Sua opinião faz diferença.");
+  await page
+    .getByRole("button", { name: "Visualizar mensagens completas" })
+    .click();
+  const preview = page.getByRole("region", {
+    name: "Prévia das mensagens do WhatsApp",
+  });
+  await expect(preview).toContainText(
+    "Qual motivo você gostaria de destacar nesta prévia?",
+  );
+  await expect(preview).not.toContainText("1 — Salário");
+  await preview.getByText("Opções no menu", { exact: true }).first().click();
+  await expect(preview).toContainText("Transporte");
+  await expect(preview).toContainText("Treinamento");
+  await expect(preview).toContainText(
+    "Obrigada por contribuir, Pessoa de exemplo!",
+  );
+  const settingsAfterPreview = await (
+    await page.request.get("/api/settings")
+  ).json();
+  expect(settingsAfterPreview.questionPrompts).toEqual(
+    settingsBeforePreview.questionPrompts,
+  );
+  expect(settingsAfterPreview.surveyContent).toEqual(
+    settingsBeforePreview.surveyContent,
+  );
+  await page
+    .getByRole("button", { name: "Salvar apresentação e perguntas" })
+    .click();
+  await expect(
+    page.getByText(
+      "Apresentação e perguntas salvas para as próximas pesquisas.",
+    ),
+  ).toBeVisible();
+  await page.reload();
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page
+    .getByRole("button", { name: "Configurações", exact: true })
+    .click();
+  await page.getByText("Outras mensagens do WhatsApp", { exact: true }).click();
+  await expect(
+    page.getByRole("textbox", {
+      name: "Mensagem de encerramento",
+      exact: true,
+    }),
+  ).toHaveValue("Obrigada por contribuir, [Nome]! Sua opinião faz diferença.");
+  await expect(
+    page.getByRole("textbox", {
+      name: "Opções da pergunta 3",
+      exact: true,
+    }),
+  ).toHaveValue("Oferecer treinamento\nMelhorar a comunicação");
+  await expect(
+    page.getByRole("textbox", { name: "Opções da pergunta 1", exact: true }),
+  ).toHaveValue("Transporte\nEquipamentos\nOutro motivo");
   await page.screenshot({
     path: `test-results/${info.project.name}-settings.png`,
     fullPage: true,
   });
+  const restoredSettings = await page.request.put("/api/settings", {
+    headers: { origin: "http://127.0.0.1:3101" },
+    data: {
+      opening: settingsBeforePreview.opening,
+      questionPrompts: settingsBeforePreview.questionPrompts,
+      surveyContent: settingsBeforePreview.surveyContent,
+    },
+  });
+  expect(restoredSettings.ok()).toBe(true);
 });
 
 test("teste local identifica envios reais e habilita conexão sem credenciais Google", async ({

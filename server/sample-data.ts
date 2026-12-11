@@ -2,7 +2,7 @@ import type { Survey } from "./domain.js";
 import { categories } from "./domain.js";
 // Explicit, read-only sample dataset. Never persisted or sent to WhatsApp.
 const regions = ["Nordeste", "Sudeste", "Sul", "Centro-Oeste", "Norte"];
-const units = ["Recife", "São Paulo", "Curitiba", "Goiânia", "Manaus"];
+const units = ["DIST PE", "DIST SP", "DIST RS", "DIST GO", "AMAZONAS DIST PALMAS"];
 const sectors = ["Comercial", "Operações", "Logística", "Administrativo", "TI"];
 const reasonByMonth = [
   [5, 3, 4, 3, 3, 2],
@@ -89,7 +89,6 @@ export const sampleSurveys: Survey[] = Array.from({ length: 240 }, (_, i) => {
     main: done ? categories[item.reason] : null,
     additional: null,
     review: false,
-    human: false,
     requestKey: `fixture-${i}`,
   };
 });

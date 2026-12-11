@@ -24,16 +24,17 @@ export function Login({ busy, error, onSubmit }: LoginProps) {
           <span className="login-eyebrow">RECURSOS HUMANOS</span>
           <h1 id="login-title">Escuta de Saída</h1>
           <p className="login-description">
-            Entre com seu usuário e senha para acessar o sistema.
+            Acesso exclusivo às pessoas cadastradas pelo administrador do RH.
           </p>
 
           <form onSubmit={onSubmit} aria-busy={busy}>
             <div className="login-field">
-              <label htmlFor="login-user">Usuário</label>
+              <label htmlFor="login-user">E-mail ou usuário</label>
               <input
                 id="login-user"
                 name="user"
-                placeholder="Digite seu usuário"
+                placeholder="Seu e-mail corporativo ou usuário de recuperação"
+                inputMode="email"
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
@@ -87,7 +88,11 @@ export function Login({ busy, error, onSubmit }: LoginProps) {
             Acesso exclusivo ao RH autorizado.
           </p>
           <p className="login-help">
-            Precisa de acesso? Entre em contato com o administrador.
+            Esqueceu sua senha? Solicite a redefinição ao administrador do RH.
+          </p>
+          <p className="login-help">
+            Use seu e-mail @magnumtires.com.br e a senha recebida do
+            administrador.
           </p>
         </section>
       </main>

@@ -9,6 +9,10 @@ import { SurveyService } from "./survey.js";
 import { WhatsApp, DemoWhatsApp } from "./whatsapp.js";
 import { DurableInbox } from "./inbox.js";
 import { createApp } from "./app.js";
+import { DashboardSummarizer } from "./dashboard-summary.js";
+import { PayrollQueue } from "./payroll.js";
+import { AuditTrail } from "./audit.js";
+import { Users } from "./users.js";
 const mode = appMode(process.env.APP_MODE);
 const demo = mode === "demo";
 const local = mode === "local";
@@ -52,10 +56,21 @@ const inbox = new DurableInbox(
   path.join(dir, demo ? "demo-inbox" : local ? "local-inbox" : "inbox"),
   (id, p, text, defer) => service.receive(id, p, text, defer),
 );
-if (wa instanceof WhatsApp)
+if (wa instanceof WhatsApp) {
   wa.onText = (id, p, text, defer) => inbox.accept(id, p, text, defer);
-// No automatic dispatch or reconnect on startup; recovery preserves pending sends.
+  wa.onDelivery = (id, status) => service.delivery(id, status);
+}
+// Recovery preserves pending sends; restoring the transport never dispatches them.
 await service.recover();
+const summarizer = new DashboardSummarizer({
+  enabled: !demo && process.env.DASHBOARD_AI_ENABLED !== "false",
+  apiKey: process.env.OPENAI_API_KEY,
+  model: process.env.OPENAI_SUMMARY_MODEL,
+  cacheFile: path.join(dir, `${mode}-dashboard-summary.json`),
+});
+const audit = new AuditTrail(
+  path.join(dir, demo ? "demo-audit.jsonl" : "audit.jsonl"),
+);
 const app = createApp(
   service,
   wa,
@@ -69,6 +84,17 @@ const app = createApp(
     production: process.env.NODE_ENV === "production",
   },
   inbox,
+  summarizer,
+  await (async () => {
+    const payroll = new PayrollQueue(dir, service, audit);
+    await payroll.init();
+    return payroll;
+  })(),
+  audit,
+  await Users.open(
+    path.join(dir, demo ? "demo-users.json" : "users.json"),
+    process.env.RH_EMAIL_DOMAIN || "magnumtires.com.br",
+  ),
 );
 app.use(express.static(path.resolve("dist/client")));
 app.get("*", (_req, res) =>
@@ -79,11 +105,33 @@ const server = app.listen(Number(process.env.PORT || 3001), "0.0.0.0", () =>
     `Escuta de Saída: porta ${process.env.PORT || 3001}; modo ${demo ? "DEMONSTRAÇÃO" : local ? "TESTE LOCAL / WHATSAPP REAL" : "REAL"}`,
   ),
 );
+if (wa instanceof WhatsApp)
+  void wa.restore().catch(() => {
+    wa.status = "não foi possível restaurar a sessão; clique em Conectar";
+    console.error("Falha ao acessar a sessão salva do WhatsApp.");
+  });
+let shuttingDown = false;
 for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.on(signal, () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const closeTransport =
+      wa instanceof WhatsApp
+        ? wa
+            .close()
+            .catch(() =>
+              console.error(
+                "Encerramento da conexão WhatsApp sem confirmação.",
+              ),
+            )
+        : Promise.resolve();
     server.close(async () => {
-      if (wa instanceof WhatsApp && wa.client) await wa.client.close();
-      await unlink(lock);
-      process.exit(0);
+      await closeTransport;
+      try {
+        await unlink(lock);
+      } finally {
+        process.exit(0);
+      }
     });
+    setTimeout(() => process.exit(1), 30000).unref();
   });

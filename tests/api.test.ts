@@ -87,7 +87,7 @@ test("sessão expirada dispara evento mesmo com corpo vazio", async (t) => {
     "fetch",
     async () => new Response("", { status: 401 }),
   );
-  await assert.rejects(api("/session"), { name: "ApiError", status: 401 });
+  await assert.rejects(api("/surveys"), { name: "ApiError", status: 401 });
   assert.equal(expired, 1);
 });
 
@@ -101,4 +101,26 @@ test("respostas JSON válidas de login, sessão e listagem continuam funcionando
     assert.deepEqual(await api("/session"), expected);
     fetch.mock.restore();
   }
+});
+
+test("consulta de sessão com 401 não dispara novo evento de expiração", async (t) => {
+  const target = new EventTarget();
+  let expired = 0;
+  target.addEventListener("session-expired", () => expired++);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    value: target,
+    configurable: true,
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("", { status: 401 }),
+  );
+  await assert.rejects(api("/session"), { name: "ApiError", status: 401 });
+  assert.equal(expired, 0);
 });

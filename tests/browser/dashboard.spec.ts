@@ -43,7 +43,7 @@ test("BI: gráficos, temas, Outro, recortes, apresentação e exportação reais
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Motivos principais de saída",
+      name: "Temas principais dos relatos",
       exact: true,
     }),
   ).toBeVisible();
@@ -73,7 +73,7 @@ test("BI: gráficos, temas, Outro, recortes, apresentação e exportação reais
     Object.keys(zip.files).filter((f) =>
       /^ppt\/slides\/slide\d+\.xml$/.test(f),
     ),
-  ).toHaveLength(9);
+  ).toHaveLength(11);
   await page.getByRole("button", { name: "Mais filtros" }).click();
   await page
     .getByRole("button", { name: "Assuntos e outros motivos", exact: true })
@@ -199,7 +199,7 @@ test("layout da referência mantém hierarquia, conexão verdadeira e exportaç�
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Regiões e setores", exact: true }),
+    page.getByRole("button", { name: "Unidades e setores", exact: true }),
   ).toBeVisible();
   if (info.project.name === "desktop") {
     expect(

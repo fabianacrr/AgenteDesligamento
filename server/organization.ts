@@ -1,25 +1,54 @@
-import { categories, type Survey } from "./domain.js";
+import { reportingMonths } from "./analytics.js";
+import { defaultUnits } from "./unit-options.js";
+import {
+  defaultSectors,
+  canonicalOrganizationLabel,
+  canonicalSectorLabel,
+} from "./sector-options.js";
+import { type Survey } from "./domain.js";
+import { reportingCategories } from "./reason-options.js";
+import type { SeparationType } from "./separation-options.js";
+import { separationGroup } from "./separation-options.js";
 export type Organization = {
   region?: string;
   unit?: string;
   sector?: string;
   hiredAt?: string;
   exitDate?: string;
+  separationType?: SeparationType;
 };
 export type DashboardFilters = {
+  separationType?: SeparationType | "Não informado";
   region?: string;
   unit?: string;
   sector?: string;
   dateField?: "sentAt" | "exitDate";
 };
-export const groupName = (value?: string) => value?.trim() || "Não informado";
-export function matchesOrganization(s: Survey, f: DashboardFilters) {
-  return (["region", "unit", "sector"] as const).every(
-    (k) => !f[k] || groupName(s[k]) === f[k],
+export const groupName = (value?: string) =>
+  canonicalOrganizationLabel(value || "") || "Não informado";
+export const sectorName = (value?: string) =>
+  canonicalSectorLabel(value || "") || "Não informado";
+export function matchesOrganization(s: Organization, f: DashboardFilters) {
+  return (
+    (!f.separationType ||
+      separationGroup(s.separationType) === f.separationType) &&
+    (["region", "unit", "sector"] as const).every(
+      (k) =>
+        !f[k] ||
+        (k === "sector"
+          ? sectorName(s[k]) === sectorName(f[k])
+          : groupName(s[k]) === f[k]),
+    )
   );
 }
 export function tenure(s: Survey) {
   if (!s.hiredAt || !s.exitDate) return "Não informado";
+  if (
+    s.hiredAt > s.exitDate ||
+    !Number.isFinite(Date.parse(s.hiredAt)) ||
+    !Number.isFinite(Date.parse(s.exitDate))
+  )
+    return "Não informado";
   const hired = new Date(s.hiredAt),
     exit = new Date(s.exitDate);
   const months =
@@ -39,16 +68,39 @@ export function organizationMetrics(
   rows: Survey[],
   all: Survey[],
   dateField: "sentAt" | "exitDate",
+  filters: DashboardFilters = {},
 ) {
   const completed = rows.filter((s) => s.status === "concluída");
+  const reportCategories = reportingCategories(all);
   const classified = completed.filter((s) => s.main);
+  const sectorCatalog = [
+    ...new Set<string>([
+      ...defaultSectors,
+      ...all
+        .map((s) => (s.sector ? canonicalSectorLabel(s.sector) : ""))
+        .filter((value): value is string => !!value)
+        .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    ]),
+  ];
   const groups = (key: "region" | "unit" | "sector") =>
-    [...new Set(rows.map((s) => groupName(s[key])))]
+    [
+      ...new Set(
+        key === "sector"
+          ? filters.sector
+            ? [sectorName(filters.sector)]
+            : [...sectorCatalog, ...rows.map((s) => sectorName(s.sector))]
+          : rows.map((s) => groupName(s[key])),
+      ),
+    ]
       .map((label) => {
-        const sent = rows.filter((s) => groupName(s[key]) === label);
+        const sent = rows.filter(
+          (s) =>
+            (key === "sector" ? sectorName(s[key]) : groupName(s[key])) ===
+            label,
+        );
         const done = sent.filter((s) => s.status === "concluída");
         const base = done.filter((s) => s.main).length;
-        const reasons = categories.map((reason) => ({
+        const reasons = reportCategories.map((reason) => ({
           label: reason,
           count: done.filter((s) => s.main === reason).length,
         }));
@@ -63,32 +115,36 @@ export function organizationMetrics(
           participation: sent.length ? (done.length / sent.length) * 100 : 0,
         };
       })
-      .sort(
-        (a, b) =>
-          b.completed - a.completed || a.label.localeCompare(b.label, "pt-BR"),
+      .sort((a, b) =>
+        key === "sector"
+          ? 0
+          : b.completed - a.completed ||
+            a.label.localeCompare(b.label, "pt-BR"),
       );
   const regions = groups("region"),
     sectors = groups("sector"),
     units = groups("unit");
-  const months = [...new Set(rows.map((s) => s[dateField]!.slice(0, 7)))]
-    .sort()
-    .map((month) => {
-      const done = completed.filter((s) => s[dateField]?.startsWith(month));
-      const base = done.filter((s) => s.main).length;
-      return {
-        month,
-        completed: done.length,
-        base,
-        reasons: categories.map((label) => ({
-          label,
-          count: done.filter((s) => s.main === label).length,
-        })),
-        regions: regions.map((r) => ({
-          label: r.label,
-          count: done.filter((s) => groupName(s.region) === r.label).length,
-        })),
-      };
-    });
+  const months = reportingMonths(rows, dateField).map((month) => {
+    const done = completed.filter((s) => s[dateField]?.startsWith(month));
+    const base = done.filter((s) => s.main).length;
+    return {
+      month,
+      completed: done.length,
+      base,
+      reasons: reportCategories.map((label) => ({
+        label,
+        count: done.filter((s) => s.main === label).length,
+      })),
+      units: units.map((u) => ({
+        label: u.label,
+        count: done.filter((s) => groupName(s.unit) === u.label).length,
+      })),
+      regions: regions.map((r) => ({
+        label: r.label,
+        count: done.filter((s) => groupName(s.region) === r.label).length,
+      })),
+    };
+  });
   const tenures = [
     "Até 3 meses",
     "4 a 12 meses",
@@ -101,7 +157,7 @@ export function organizationMetrics(
       return {
         label,
         base: done.length,
-        reasons: categories.map((reason) => ({
+        reasons: reportCategories.map((reason) => ({
           label: reason,
           count: done.filter((s) => s.main === reason).length,
         })),
@@ -116,18 +172,34 @@ export function organizationMetrics(
     tenures,
     completedBase: completed.length,
     mainBase: classified.length,
-    main: categories
+    main: reportCategories
       .map((label) => ({
         label,
         count: classified.filter((s) => s.main === label).length,
       }))
       .sort((a, b) => b.count - a.count),
-    missingContext: completed.filter((s) => !s.region || !s.sector).length,
+    additionalBase: completed.filter((s) => s.additional).length,
+    additional: reportCategories.map((label) => ({
+      label,
+      count: completed.filter((s) => s.additional === label).length,
+    })),
+    missingContext: completed.filter((s) => !s.unit || !s.sector).length,
     options: Object.fromEntries(
       (["region", "unit", "sector"] as const).map((k) => [
         k,
         [
-          ...new Set(all.filter((s) => s.sentAt).map((s) => groupName(s[k]))),
+          ...new Set([
+            ...(k === "sector"
+              ? sectorCatalog
+              : k === "unit"
+                ? defaultUnits
+                : []),
+            ...all
+              .filter((s) => s.sentAt)
+              .map((s) =>
+                k === "sector" ? sectorName(s[k]) : groupName(s[k]),
+              ),
+          ]),
         ].sort((a, b) => a.localeCompare(b, "pt-BR")),
       ]),
     ) as Record<"region" | "unit" | "sector", string[]>,
