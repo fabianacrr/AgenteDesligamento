@@ -19,6 +19,7 @@ import type { AuditEvent } from "../server/audit-types";
 type Person = PayrollPerson & {
   phone: string;
   communicated: boolean;
+  validatedSector?: string;
   status: string;
   surveyId?: string;
   audit?: AuditEvent[];
@@ -47,7 +48,10 @@ export function PayrollInvitations({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState("");
   const [drafts, setDrafts] = useState<
-    Record<string, { phone: string; communicated: boolean }>
+    Record<
+      string,
+      { phone: string; communicated: boolean; validatedSector: string }
+    >
   >({});
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState({
@@ -98,7 +102,7 @@ export function PayrollInvitations({
       previousFocus.current?.focus();
     };
   }, [open]);
-  const pending = data.people.filter((p) => !p.surveyId);
+  const pending = data.people.filter((p) => !p.surveyId || !p.validatedSector);
   const invalidPeriod = !!(
     filters.from &&
     filters.to &&
@@ -135,6 +139,7 @@ export function PayrollInvitations({
     drafts[person.id] ?? {
       phone: person.phone,
       communicated: person.communicated,
+      validatedSector: person.validatedSector || "",
     };
   const validate = (person: Person) => {
     setSelected((ids) => (ids.includes(person.id) ? ids : [...ids, person.id]));
@@ -158,6 +163,11 @@ export function PayrollInvitations({
         draft(person),
       );
       await refresh();
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[person.id];
+        return next;
+      });
       if (send) {
         await onSent();
         setMessage(
@@ -165,7 +175,10 @@ export function PayrollInvitations({
             ? "Convite enviado. A entrega e a leitura serão acompanhadas no histórico."
             : "Confira o estado do envio no histórico antes de tentar novamente.",
         );
-      } else setMessage("Pendência salva. Nenhuma mensagem foi enviada.");
+      } else
+        setMessage(
+          "Validação salva. O setor informado já pode alimentar os gráficos. Nenhuma mensagem foi enviada.",
+        );
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Não foi possível salvar o convite.",
@@ -493,7 +506,7 @@ export function PayrollInvitations({
                     {[
                       ["Tipo de desligamento", person.separationType],
                       ["Unidade", person.unit],
-                      ["Setor", person.sector],
+                      ["Setor na origem", person.sector],
                       ["Admissão", date(person.hiredAt)],
                       ["Desligamento", date(person.exitDate)],
                     ].map(([label, value]) => (
@@ -509,6 +522,31 @@ export function PayrollInvitations({
                     ))}
                   </div>
                   <div className="payroll-contact">
+                    <label className="payroll-sector-field">
+                      Setor validado
+                      <input
+                        aria-label="Setor validado"
+                        aria-describedby={`payroll-sector-help-${person.id}`}
+                        value={draft(person).validatedSector}
+                        autoComplete="off"
+                        maxLength={120}
+                        placeholder="Escreva o setor correto"
+                        onChange={(e) =>
+                          setDrafts((current) => ({
+                            ...current,
+                            [person.id]: {
+                              ...draft(person),
+                              validatedSector: e.target.value,
+                            },
+                          }))
+                        }
+                      />
+                      <small id={`payroll-sector-help-${person.id}`}>
+                        Informe apenas o setor, sem a unidade. RH, DHO e DP são
+                        setores distintos. Salve para incluí-lo nos gráficos por
+                        setor.
+                      </small>
+                    </label>
                     <label>
                       WhatsApp com DDD
                       <PhoneInput
@@ -556,10 +594,10 @@ export function PayrollInvitations({
                   <footer>
                     <button
                       type="button"
-                      disabled={busy || !!person.surveyId}
+                      disabled={busy}
                       onClick={() => void save(person, false)}
                     >
-                      Salvar pendência
+                      Salvar validação
                     </button>
                     <button
                       type="submit"
@@ -570,7 +608,7 @@ export function PayrollInvitations({
                         !draft(person).communicated ||
                         !draft(person).phone.trim() ||
                         !person.unit ||
-                        !person.sector
+                        draft(person).validatedSector.trim().length < 2
                       }
                     >
                       {busy ? "Salvando…" : "Enviar convite"}

@@ -9,7 +9,7 @@ import { separationTypes, separationGroup } from "./separation-options.js";
 // Payroll records are already deduplicated by employment, establishment and exit date.
 // Invitations and replies never add records to this population.
 export function payrollSeparationAnalysis(
-  all: Organization[],
+  all: (Organization & { sectorValidated?: boolean })[],
   from = "",
   to = "",
   filters: DashboardFilters = {},
@@ -40,15 +40,22 @@ export function payrollSeparationAnalysis(
         share: people.length ? (count / people.length) * 100 : 0,
       };
     });
-  const sectors = [...new Set(rows.map((person) => sectorName(person.sector)))]
+  const validated = classified.filter(
+    (person) => person.sectorValidated === true && !!person.sector,
+  );
+  const sectorBase = validated.length;
+  const sectorPending = classified.length - sectorBase;
+  const sectors = [
+    ...new Set(validated.map((person) => sectorName(person.sector))),
+  ]
     .map((label) => {
-      const people = classified.filter(
+      const people = validated.filter(
         (person) => sectorName(person.sector) === label,
       );
       return {
         label,
         count: people.length,
-        share: base ? (people.length / base) * 100 : 0,
+        share: sectorBase ? (people.length / sectorBase) * 100 : 0,
         types: typesFor(people),
       };
     })
@@ -64,6 +71,8 @@ export function payrollSeparationAnalysis(
       completed: 0,
       participation: 0,
     })),
+    sectorBase,
+    sectorPending,
     sectors,
   };
 }

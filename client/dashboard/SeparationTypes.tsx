@@ -153,8 +153,9 @@ export function SeparationTypes({
           <div>
             <h3>Tipos de desligamento por setor</h3>
             <p>
-              Quantidade e percentual dentro de cada setor · registros com tipo
-              preenchido.
+              {analysis.source === "payroll"
+                ? `Setores validados pelo analista · ${analysis.sectorBase} de ${analysis.base} desligamentos com setor validado · ${analysis.sectorPending} aguardam validação.`
+                : "Quantidade e percentual dentro de cada setor · registros com tipo preenchido."}
             </p>
           </div>
           <label className="pa-separation-filter">
@@ -245,8 +246,9 @@ export function SeparationTypes({
         </div>
         {!sectors.length && (
           <p className="pa-separation-empty">
-            Ainda não há registros com tipo de desligamento preenchido neste
-            recorte.
+            {analysis.source === "payroll"
+              ? "Ainda não há setores validados neste recorte. Revise o setor na validação dos convites e salve, mesmo sem enviar a pesquisa."
+              : "Ainda não há registros com tipo de desligamento preenchido neste recorte."}
           </p>
         )}
         <footer className="pa-separation-footer">

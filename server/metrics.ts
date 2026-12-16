@@ -264,6 +264,8 @@ export function metrics(
     source: "surveys" as "surveys" | "payroll",
     base: separationBase,
     pending: sent - separationBase,
+    sectorBase: separationBase,
+    sectorPending: 0,
     types: separationTypes
       .filter((type) => type.label !== "Não informado")
       .map((type) => ({

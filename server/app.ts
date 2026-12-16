@@ -346,7 +346,11 @@ export function createApp(
         if (!payroll)
           throw Error("Planilha da folha indisponível neste ambiente.");
         const input = z
-          .object({ phone: z.string().max(30), communicated: z.boolean() })
+          .object({
+            phone: z.string().max(30),
+            communicated: z.boolean(),
+            validatedSector: z.string().trim().max(120).optional(),
+          })
           .strict()
           .parse(req.body);
         const result = await payroll.review(

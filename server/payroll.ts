@@ -18,6 +18,7 @@ export type PayrollPerson = Organization & {
 export type PayrollReview = {
   phone: string;
   communicated: boolean;
+  validatedSector?: string;
   key: string;
   surveyId?: string;
   savedAt: string;
@@ -203,17 +204,20 @@ export class PayrollQueue {
   }
   async analyticsRecords(): Promise<Organization[]> {
     await this.chain;
-    return this.state.people.map(
-      ({ unit, region, sector, separationType, hiredAt, exitDate }) => ({
-        unit,
-        region,
-        sector,
-        separationType,
-        hiredAt,
-        exitDate,
-      }),
-    );
+    return this.state.people.map((person) => {
+      const validatedSector = this.state.reviews[person.id]?.validatedSector;
+      return {
+        unit: person.unit,
+        region: person.region,
+        sector: validatedSector || undefined,
+        sectorValidated: !!validatedSector,
+        separationType: person.separationType,
+        hiredAt: person.hiredAt,
+        exitDate: person.exitDate,
+      };
+    });
   }
+
   async list() {
     await this.chain;
     const surveys = await this.service.db.run(async (state) =>
@@ -231,6 +235,7 @@ export class PayrollQueue {
         return {
           ...person,
           phone: review?.phone ?? person.sourcePhone,
+          validatedSector: review?.validatedSector ?? "",
           communicated: review?.communicated ?? false,
           status: survey
             ? survey.sendStatus === "enviada"
@@ -304,7 +309,7 @@ export class PayrollQueue {
   }
   async review(
     id: string,
-    input: { phone: string; communicated: boolean },
+    input: { phone: string; communicated: boolean; validatedSector?: string },
     send: boolean,
     account = "sistema",
   ) {
@@ -314,21 +319,49 @@ export class PayrollQueue {
       const previous = this.state.reviews[id];
       // A repeated click returns the same survey, including uncertain/failed sends.
       if (previous?.surveyId && send) return { surveyId: previous.surveyId };
-      if (previous?.surveyId)
-        throw Error("Convite já processado. Consulte o histórico.");
+      const enteredSector = (
+        input.validatedSector ??
+        previous?.validatedSector ??
+        ""
+      )
+        .trim()
+        .replace(/\s+/g, " ");
+      if (
+        enteredSector &&
+        (enteredSector.length < 2 || enteredSector.length > 120)
+      )
+        throw Error("Informe um setor validado com 2 a 120 caracteres.");
+      // Reuse an existing spelling without inferring a department from the source.
+      const sectorKey = (value: string) =>
+        value
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLocaleLowerCase("pt-BR");
+      const validatedSector =
+        Object.values(this.state.reviews)
+          .map((review) => review.validatedSector)
+          .find(
+            (value) => value && sectorKey(value) === sectorKey(enteredSector),
+          ) || enteredSector;
       if (send && !input.communicated)
         throw Error(
           "Confirme que a pessoa já foi comunicada sobre o desligamento.",
         );
       const number = input.phone.trim() ? phone(input.phone) : "";
       if (send && !number) throw Error("Informe um número WhatsApp com DDD.");
-      if (send && (!person.unit || !person.sector || !person.separationType))
+      if (send && !validatedSector)
+        throw Error("Informe o setor validado antes de enviar o convite.");
+      if (send && (!person.unit || !person.separationType))
         throw Error(
-          "Planilha: preencha unidade, setor e tipo na origem antes de enviar.",
+          "Planilha: preencha unidade e tipo na origem antes de enviar.",
         );
       const review: PayrollReview = {
-        phone: number,
-        communicated: input.communicated,
+        phone: previous?.surveyId ? previous.phone : number,
+        communicated: previous?.surveyId
+          ? previous.communicated
+          : input.communicated,
+        validatedSector,
+        surveyId: previous?.surveyId,
         key: previous?.key || randomUUID(),
         savedAt: new Date().toISOString(),
       };
@@ -340,7 +373,8 @@ export class PayrollQueue {
         payrollId: id,
         details: {
           phone: number ? mask(number) : "Não informado",
-          communicated: input.communicated,
+          communicated: review.communicated,
+          validatedSector,
         },
       });
       await saveJson(this.file, this.state);
@@ -351,10 +385,24 @@ export class PayrollQueue {
         payrollId: id,
         details: {
           phone: number ? mask(number) : "Não informado",
-          communicated: input.communicated,
+          communicated: review.communicated,
+          validatedSector,
         },
       });
-      if (!send) return { saved: true };
+      if (!send) {
+        if (review.surveyId) {
+          await this.service.db.run(async (state, save) => {
+            const survey = state.surveys.find(
+              (item) => item.id === review.surveyId,
+            );
+            if (survey) {
+              survey.sector = validatedSector || undefined;
+              await save();
+            }
+          });
+        }
+        return { saved: true };
+      }
       await this.audit?.record({
         account,
         action: "invitation",
@@ -371,7 +419,7 @@ export class PayrollQueue {
           false,
           {
             unit: person.unit,
-            sector: person.sector,
+            sector: validatedSector,
             hiredAt: person.hiredAt,
             exitDate: person.exitDate,
             separationType: person.separationType,

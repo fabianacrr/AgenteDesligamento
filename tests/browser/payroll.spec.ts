@@ -25,6 +25,7 @@ test("fila da folha abre validação, salva sem enviar e exige confirmação ant
     sourcePhone: "",
     phone: "",
     communicated: false,
+    validatedSector: "",
     status: "aguardando validação",
     audit:
       i === 0
@@ -62,11 +63,15 @@ test("fila da folha abre validação, salva sem enviar e exige confirmação ant
   );
   await page.route("**/api/payroll/*/draft", async (r) => {
     saved++;
+    const body = r.request().postDataJSON();
+    expect(body.validatedSector).toBe("DHO");
+    people[0].validatedSector = body.validatedSector;
     await r.fulfill({ json: { saved: true } });
   });
   await page.route("**/api/payroll/*/send", async (r) => {
     sent++;
     expect(r.request().postDataJSON().communicated).toBe(true);
+    expect(r.request().postDataJSON().validatedSector).toBe("DHO");
     await r.fulfill({
       json: { surveyId: "new-survey", sendStatus: "enviada" },
     });
@@ -96,7 +101,17 @@ test("fila da folha abre validação, salva sem enviar e exige confirmação ant
     exact: true,
   });
   await expect(send).toBeDisabled();
-  await dialog.getByRole("button", { name: "Salvar pendência" }).click();
+  await expect(
+    dialog.getByLabel("Setor na origem", { exact: true }),
+  ).toHaveValue("Financeiro");
+  await expect(
+    dialog.getByLabel("Setor validado", { exact: true }),
+  ).toHaveValue("");
+  await dialog.getByLabel("Setor validado", { exact: true }).fill("DHO");
+  await dialog.getByRole("button", { name: "Salvar validação" }).click();
+  await expect(
+    dialog.getByLabel("Setor validado", { exact: true }),
+  ).toHaveValue("DHO");
   expect(saved).toBe(1);
   expect(sent).toBe(0);
   await dialog

@@ -31,6 +31,11 @@ export function AuditHistory({ events = [] }: { events?: AuditEvent[] }) {
                   {event.details.communicated ? "Sim" : "Não"}
                 </small>
               )}
+              {typeof event.details?.validatedSector === "string" && (
+                <small>
+                  Setor validado: {event.details.validatedSector || "Pendente"}
+                </small>
+              )}
               {event.details?.sendStatus && (
                 <small>Estado do envio: {event.details.sendStatus}</small>
               )}

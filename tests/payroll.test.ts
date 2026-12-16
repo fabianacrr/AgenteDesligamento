@@ -121,32 +121,61 @@ test("fila persiste pendência, exige comunicação e telefone, envia uma única
       /Confirme/,
     );
     await assert.rejects(
-      queue.review(entry.id, { phone: "", communicated: true }, true),
+      queue.review(
+        entry.id,
+        { phone: "", communicated: true, validatedSector: "Financeiro" },
+        true,
+      ),
       /WhatsApp/,
     );
     await assert.rejects(
-      queue.review(entry.id, { phone: "123", communicated: true }, true),
+      queue.review(
+        entry.id,
+        { phone: "123", communicated: true, validatedSector: "Financeiro" },
+        true,
+      ),
       /válido/,
+    );
+    await assert.rejects(
+      queue.review(
+        entry.id,
+        { phone: "81999998888", communicated: true },
+        true,
+      ),
+      /setor validado/,
     );
     await queue.review(
       entry.id,
-      { phone: "81999998888", communicated: false },
+      { phone: "", communicated: false, validatedSector: "Financeiro" },
       false,
     );
     assert.equal(sends, 0);
     const restored = new PayrollQueue(dir, service, audit);
     await restored.init();
-    assert.equal((await restored.list()).people[0].phone, "5581999998888");
+    assert.equal((await restored.list()).people[0].phone, "");
+    assert.equal(
+      (await restored.list()).people[0].validatedSector,
+      "Financeiro",
+    );
+    assert.equal((await restored.analyticsRecords())[0].sector, "Financeiro");
     const [first, repeat] = await Promise.all([
       restored.review(
         entry.id,
-        { phone: "81999998888", communicated: true },
+        {
+          phone: "81999998888",
+          communicated: true,
+          validatedSector: "Financeiro",
+        },
         true,
         "analista@magnumtires.com.br",
       ),
       restored.review(
         entry.id,
-        { phone: "81999998888", communicated: true },
+        {
+          phone: "81999998888",
+          communicated: true,
+          validatedSector: "Financeiro",
+        },
         true,
         "analista@magnumtires.com.br",
       ),
@@ -159,11 +188,25 @@ test("fila persiste pendência, exige comunicação e telefone, envia uma única
     assert.equal(state.surveys[0].sector, "Financeiro");
     assert.equal(state.surveys[0].exitDate, "2026-12-04");
     assert.equal((await restored.list()).people[0].status, "enviada");
+    await restored.review(
+      entry.id,
+      { phone: "", communicated: false, validatedSector: "DHO" },
+      false,
+      "analista@magnumtires.com.br",
+    );
+    assert.equal(state.surveys[0].sector, "DHO");
+    assert.equal((await restored.list()).people[0].sector, "Financeiro");
+    assert.equal((await restored.analyticsRecords())[0].sector, "DHO");
+    assert.equal(sends, 1);
     const final = new PayrollQueue(dir, service, audit);
     await final.init();
     await final.review(
       entry.id,
-      { phone: "81999998888", communicated: true },
+      {
+        phone: "81999998888",
+        communicated: true,
+        validatedSector: "Financeiro",
+      },
       true,
     );
     assert.equal(sends, 1);

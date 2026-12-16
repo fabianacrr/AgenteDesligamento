@@ -1,0 +1,112 @@
+/* Shared reading scale for dashboard indicators, charts and supporting labels. */
+.ref-dashboard .bi-kpi > div {
+  min-width: 0;
+  gap: 5px;
+}
+.ref-dashboard .bi-kpi > div > span {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.ref-dashboard .bi-kpi > div > strong {
+  font-size: 36px;
+  line-height: 1.15;
+}
+.ref-dashboard .bi-kpi.ref-top-reason > div > strong {
+  font-size: 22px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.ref-dashboard .bi-kpi small {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ref-dashboard .ref-panel h2,
+.ref-dashboard .ref-panel.pa-executive-summary h2 {
+  font-size: 19px;
+  line-height: 1.35;
+}
+.ref-dashboard .pa-separation-title h2 {
+  font-size: 21px;
+  line-height: 1.35;
+  letter-spacing: -0.4px;
+}
+.ref-dashboard .pa-separation-panel .ref-separation-sector-heading h3 {
+  font-size: 19px;
+  line-height: 1.35;
+}
+.ref-dashboard .ref-panel > p,
+.ref-dashboard .pa-executive-summary header p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ref-dashboard .ref-rank-label,
+.ref-dashboard .ref-rank-track b,
+.ref-dashboard .ref-additional-reasons .ref-rank-track b,
+.ref-dashboard .pa-reason-legend button[data-reason],
+.ref-dashboard .pa-reason-legend button[data-reason] small {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ref-dashboard .ref-rank-rows > button {
+  min-height: 36px;
+}
+.ref-dashboard .ref-rank-label {
+  overflow-wrap: anywhere;
+}
+.ref-dashboard .ref-rank-axis,
+.ref-dashboard .ref-panel .ref-footnote,
+.ref-dashboard .ref-legend,
+.ref-dashboard .ref-trend-filters button,
+.ref-dashboard .ref-trend-filters button small,
+.ref-dashboard .pa-trend-legend-month,
+.ref-dashboard .ref-reason-trend .pa-month-base,
+.ref-dashboard .ref-region-participation .ref-participation b,
+.ref-dashboard .ref-region-participation .ref-legend,
+.ref-dashboard .ref-additional-reasons > .ref-footnote,
+.ref-dashboard .pa-unit-progress small,
+.ref-dashboard .pa-unit-expand,
+.ref-dashboard .pa-show-reasons,
+.ref-dashboard .pa-separation-legend button,
+.ref-dashboard .pa-separation-legend strong,
+.ref-dashboard .ref-tenure > span,
+.ref-dashboard .ref-tenure small,
+.ref-dashboard .ref-tenure button {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ref-dashboard .ref-heatmap th,
+.ref-dashboard .ref-heatmap td,
+.ref-dashboard .ref-heatmap thead th,
+.ref-dashboard .ref-heatmap th small,
+.ref-dashboard .ref-heat-legend,
+.ref-dashboard .ref-heatmap th span,
+.ref-dashboard .ref-heatmap td button {
+  font-size: 12px;
+}
+.ref-dashboard .ref-filter select,
+.ref-dashboard .ref-period-trigger,
+.ref-dashboard .ref-more-button,
+.ref-dashboard .pa-separation-filter select {
+  font-size: 13px;
+}
+@media (max-width: 620px) {
+  .ref-dashboard .bi-kpi > div > span {
+    font-size: 13px;
+  }
+  .ref-dashboard .bi-kpi > div > strong {
+    font-size: 30px;
+  }
+  .ref-dashboard .bi-kpi.ref-top-reason > div > strong {
+    font-size: 19px;
+  }
+  .ref-dashboard .ref-panel h2,
+  .ref-dashboard .ref-panel.pa-executive-summary h2,
+  .ref-dashboard .pa-separation-title h2,
+  .ref-dashboard .pa-separation-panel .ref-separation-sector-heading h3 {
+    font-size: 18px;
+  }
+  .ref-dashboard .ref-rank-label,
+  .ref-dashboard .ref-rank-track b {
+    font-size: 12px;
+  }
+}

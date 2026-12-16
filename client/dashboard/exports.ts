@@ -83,6 +83,13 @@ export function csvReport(d: DashboardSnapshot, c: ReportContext) {
             group.participation,
           ]),
         ]),
+    [
+      "Cobertura dos setores",
+      "Setor validado",
+      d.separationAnalysis.sectorBase,
+      "Aguardando validação",
+      d.separationAnalysis.sectorPending,
+    ],
     [],
     [
       "Tipos de desligamento por setor",
@@ -590,7 +597,7 @@ export async function createPresentation(
     .slice(0, 10);
   const sectors = add(
     "Tipos de desligamento por setor",
-    `Quantidade por tipo · até 10 setores com mais registros · Base: ${d.separationAnalysis.base} tipos preenchidos`,
+    `Quantidade por tipo · até 10 setores com mais registros · Base: ${d.separationAnalysis.sectorBase} registros com setor validado · ${d.separationAnalysis.sectorPending} aguardam validação`,
   );
   if (sectorRows.length)
     sectors.addChart(

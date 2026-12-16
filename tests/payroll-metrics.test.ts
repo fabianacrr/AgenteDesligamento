@@ -12,26 +12,30 @@ import { createApp } from "../server/app.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-const people: Organization[] = [
+const people: (Organization & { sectorValidated: boolean })[] = [
   {
+    sectorValidated: true,
     unit: "DIST PE",
     sector: "TI",
     exitDate: "2026-12-01",
     separationType: "Pedido de demissão",
   },
   {
+    sectorValidated: true,
     unit: "DIST PE",
     sector: "TI",
     exitDate: "2026-12-02",
     separationType: "Desligamento pela empresa",
   },
   {
+    sectorValidated: true,
     unit: "DIST DF",
     sector: "Financeiro",
     exitDate: "2026-12-03",
     separationType: "Desligamento pela empresa",
   },
   {
+    sectorValidated: true,
     unit: "DIST PE",
     sector: "TI",
     exitDate: "2026-11-01",
@@ -146,6 +150,21 @@ test("dashboard usa o snapshot da folha e convites repetidos não duplicam a pop
     const before = await snapshot();
     assert.equal(before.separationAnalysis.base, 3);
     assert.equal(before.sent, 0);
+    assert.equal(before.separationAnalysis.sectorBase, 0);
+    assert.equal(before.separationAnalysis.sectorPending, 3);
+    assert.deepEqual(before.separationAnalysis.sectors, []);
+    await queue.review(
+      "0",
+      { phone: "", communicated: false, validatedSector: "RH" },
+      false,
+    );
+    const validated = await snapshot();
+    assert.equal(validated.separationAnalysis.base, 3);
+    assert.equal(validated.separationAnalysis.sectorBase, 1);
+    assert.equal(validated.separationAnalysis.sectorPending, 2);
+    assert.equal(validated.separationAnalysis.sectors[0].label, "RH");
+    assert.equal(validated.separationAnalysis.sectors[0].share, 100);
+    assert.equal(sends, 0);
     const invitation = await queue.review(
       "0",
       { phone: "81999998888", communicated: true },
@@ -153,7 +172,7 @@ test("dashboard usa o snapshot da folha e convites repetidos não duplicam a pop
     );
     await service.restart(invitation.surveyId!, crypto.randomUUID());
     const after = await snapshot();
-    assert.deepEqual(after.separationAnalysis, before.separationAnalysis);
+    assert.deepEqual(after.separationAnalysis, validated.separationAnalysis);
     assert.equal(state.surveys.length, 2);
     assert.equal(sends, 2);
     assert.equal(
@@ -167,4 +186,28 @@ test("dashboard usa o snapshot da folha e convites repetidos não duplicam a pop
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("setores exigem validação por pessoa, preservam RH e DHO distintos e não reduzem o total geral", () => {
+  const rows = [
+    { ...people[0], sector: "RH", sectorValidated: true },
+    { ...people[1], sector: "DHO", sectorValidated: true },
+    { ...people[2], sector: "Distribuidora SC", sectorValidated: false },
+    { ...people[2], sector: undefined, sectorValidated: true },
+  ];
+  const data = payrollSeparationAnalysis(rows);
+  assert.equal(data.base, 4);
+  assert.equal(data.sectorBase, 2);
+  assert.equal(data.sectorPending, 2);
+  assert.deepEqual(data.sectors.map((row) => row.label).sort(), ["DHO", "RH"]);
+  assert.deepEqual(
+    data.sectors.map((row) => row.share),
+    [50, 50],
+  );
+  const pending = payrollSeparationAnalysis(
+    rows.map((row) => ({ ...row, sectorValidated: false })),
+  );
+  assert.equal(pending.base, 4);
+  assert.equal(pending.sectorPending, 4);
+  assert.deepEqual(pending.sectors, []);
 });

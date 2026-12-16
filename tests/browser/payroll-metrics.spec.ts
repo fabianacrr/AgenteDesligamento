@@ -3,18 +3,21 @@ import { separationTypes } from "../../server/separation-options.js";
 import { metrics } from "../../server/metrics.js";
 const people = [
   {
+    sectorValidated: true,
     unit: "DIST PE",
     sector: "TI - DIST PE",
     exitDate: "2026-12-01",
     separationType: "Pedido de demissão" as const,
   },
   {
+    sectorValidated: true,
     unit: "DIST DF",
     sector: "TI - DIST DF",
     exitDate: "2026-12-02",
     separationType: "Desligamento pela empresa" as const,
   },
   {
+    sectorValidated: true,
     unit: "DIST DF",
     sector: "Financeiro - DIST DF",
     exitDate: "2026-12-03",

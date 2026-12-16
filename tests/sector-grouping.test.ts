@@ -78,6 +78,7 @@ test("dashboard soma o setor entre unidades e preserva filtros, contagens e dado
       separationType: "Pedido de demissão" as const,
     },
   ];
+  people.forEach((person) => Object.assign(person, { sectorValidated: true }));
   const original = structuredClone(people);
   const all = payrollSeparationAnalysis(people);
   assert.equal(all.base, 4);

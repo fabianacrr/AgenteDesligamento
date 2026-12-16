@@ -73,6 +73,7 @@ import "./reference.css";
 import "./people.css";
 import "./responses.css";
 import "./separation.css";
+import "./readability.css";
 const normalizeResponseSearch = (value: string) =>
   value
     .normalize("NFD")
@@ -1059,7 +1060,7 @@ export function Dashboard({
                         allowDecimals={false}
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fontSize: 11 }}
+                        tick={{ fontSize: 12 }}
                       />
                       <YAxis
                         type="category"
@@ -1067,7 +1068,7 @@ export function Dashboard({
                         width={suggestionWidth < 480 ? 115 : 190}
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fontSize: suggestionWidth < 480 ? 11 : 13 }}
+                        tick={{ fontSize: suggestionWidth < 480 ? 12 : 13 }}
                       />
                       <Tooltip />
                       <Bar

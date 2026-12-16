@@ -385,7 +385,7 @@ function ReasonsDonut({
                   y={94 + 60 * Math.sin(angle)}
                   textAnchor="middle"
                   fill="white"
-                  fontSize="11"
+                  fontSize="12"
                   fontWeight="600"
                 >
                   {percent(fraction * 100)}
@@ -570,14 +570,14 @@ export function ReferenceOverview({
                     label={{
                       value: monthLabel(singleMonth.month),
                       position: "insideBottom",
-                      fontSize: 11,
+                      fontSize: 12,
                     }}
                   />
                   <YAxis
                     domain={[0, 100]}
                     ticks={[0, 20, 40, 60, 80, 100]}
                     tickFormatter={(value) => value + "%"}
-                    tick={{ fontSize: 11 }}
+                    tick={{ fontSize: 12 }}
                   />
                   <Tooltip
                     labelFormatter={(_label, payload) =>
@@ -600,7 +600,7 @@ export function ReferenceOverview({
                       formatter={(value: unknown) =>
                         Number(value) > 0 ? percent(Number(value)) : ""
                       }
-                      style={{ fontSize: 11, fill: "#48566b" }}
+                      style={{ fontSize: 12, fill: "#48566b" }}
                     />
                   </Bar>
                 </BarChart>
@@ -623,7 +623,7 @@ export function ReferenceOverview({
                   margin={{ top: 24, right: 30, left: -12, bottom: 0 }}
                 >
                   <CartesianGrid vertical={false} stroke="#e9e7f0" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis
                     domain={[0, trendCeiling]}
                     ticks={Array.from(
@@ -631,7 +631,7 @@ export function ReferenceOverview({
                       (_, i) => i * 20,
                     )}
                     tickFormatter={(v) => v + "%"}
-                    tick={{ fontSize: 11 }}
+                    tick={{ fontSize: 12 }}
                   />
                   <Tooltip formatter={(v) => percent(Number(v))} />
                   {reasons.map(
@@ -671,7 +671,7 @@ export function ReferenceOverview({
                                   y={Number(y) - 11}
                                   fill={c.color}
                                   textAnchor="middle"
-                                  fontSize={11}
+                                  fontSize={12}
                                 >
                                   {percent(Number(value))}
                                 </text>
@@ -937,12 +937,12 @@ export function ReferenceRegions({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={trend}>
                     <CartesianGrid stroke="#e5ebf3" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                    <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                     <Tooltip />
                     <Legend
                       itemSorter={() => 0}
-                      wrapperStyle={{ fontSize: 11 }}
+                      wrapperStyle={{ fontSize: 12 }}
                     />
                     {series.map((r, i) => (
                       <Bar
